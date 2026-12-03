@@ -1,15 +1,15 @@
 ======================================================================
 DATA QUALITY REPORT
 ======================================================================
-Date range  : 2018-01-01 00:00:00 -> 2026-12-02 23:00:00
-Total rows  : 77,968
+Date range  : 2018-01-01 00:00:00 -> 2026-12-03 23:00:00
+Total rows  : 77,992
 Total cols  : 82
 
   Column                                       %NaN     N NaN
   ------------------------------------------------------------
-  api2_coal                                  100.0%    77,968
+  api2_coal                                  100.0%    77,992
   day_of_week                                  0.0%         0
-  eua_co2                                    100.0%    77,968
+  eua_co2                                    100.0%    77,992
   flow_es_fr_mwh                               0.0%        35
   flow_es_pt_mwh                               0.0%         0
   flow_fr_es_mwh                               0.0%         0
@@ -81,37 +81,37 @@ Total cols  : 82
   solar_forecast_es_mwh                        0.4%       337
   solar_forecast_pt_mwh                        3.9%     3,078
   solar_total                                  0.0%         0
-  spark_spread                               100.0%    77,968
+  spark_spread                               100.0%    77,992
   spike_flag                                   0.0%         0
   storm_flag                                   0.0%         0
-  ttf_gas                                    100.0%    77,968
+  ttf_gas                                    100.0%    77,992
   wind_offshore_forecast_pt_mwh               27.8%    21,706
   wind_onshore_forecast_es_mwh                 0.7%       551
   wind_onshore_forecast_pt_mwh                 3.9%     3,055
   wind_total                                   0.0%         0
 
 Per-hour row counts (with non-null price):
-  H00: 3,254 rows
-  H01: 3,254 rows
-  H02: 3,254 rows
-  H03: 3,254 rows
-  H04: 3,254 rows
-  H05: 3,254 rows
-  H06: 3,254 rows
-  H07: 3,247 rows
-  H08: 3,247 rows
-  H09: 3,247 rows
-  H10: 3,247 rows
-  H11: 3,247 rows
-  H12: 3,247 rows
-  H13: 3,247 rows
-  H14: 3,247 rows
-  H15: 3,247 rows
-  H16: 3,247 rows
-  H17: 3,247 rows
-  H18: 3,247 rows
-  H19: 3,247 rows
-  H20: 3,247 rows
-  H21: 3,247 rows
-  H22: 3,247 rows
-  H23: 3,238 rows
+  H00: 3,255 rows
+  H01: 3,255 rows
+  H02: 3,255 rows
+  H03: 3,255 rows
+  H04: 3,255 rows
+  H05: 3,255 rows
+  H06: 3,255 rows
+  H07: 3,248 rows
+  H08: 3,248 rows
+  H09: 3,248 rows
+  H10: 3,248 rows
+  H11: 3,248 rows
+  H12: 3,248 rows
+  H13: 3,248 rows
+  H14: 3,248 rows
+  H15: 3,248 rows
+  H16: 3,248 rows
+  H17: 3,248 rows
+  H18: 3,248 rows
+  H19: 3,248 rows
+  H20: 3,248 rows
+  H21: 3,248 rows
+  H22: 3,248 rows
+  H23: 3,239 rows
