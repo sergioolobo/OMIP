@@ -1,0 +1,13 @@
+contract,forecast_date,horizon_days,current_price,point_forecast,lower_80ci,upper_80ci,signal
+Q1_27,2026-12-04,26,159.65,152.49,148.18,156.8,Wait
+Q1_27,2026-12-04,26,159.65,155.0,149.25,160.75,Neutral
+Q1_27,2026-12-04,26,159.65,156.07,148.89,163.26,Neutral
+Q2_27,2026-12-04,30,91.5,100.65,98.18,103.12,Potential Opportunity
+Q2_27,2026-12-04,60,91.5,102.48,99.19,105.77,Potential Opportunity
+Q2_27,2026-12-04,90,91.5,102.0,97.89,106.12,Potential Opportunity
+YR27,2026-12-04,26,122.0,133.57,130.28,136.86,Potential Opportunity
+YR27,2026-12-04,26,122.0,129.52,125.13,133.91,Potential Opportunity
+YR27,2026-12-04,26,122.0,127.78,122.29,133.27,Potential Opportunity
+YR28,2026-12-04,30,68.85,67.6,65.74,69.46,Neutral
+YR28,2026-12-04,60,68.85,68.04,65.56,70.51,Neutral
+YR28,2026-12-04,90,68.85,68.22,65.13,71.32,Neutral
