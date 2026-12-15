@@ -27,6 +27,8 @@ Four top-level tabs:
   ⚡ Previsão OMIE     — 7-day hourly day-ahead price forecast (secondary)
                          (24 independent LASSO models, one per clock hour)
                          Sub-tabs: Forecast | Model Diagnostics | Historical Analysis
+                         OFF since 15/12/2026 (SHOW_OMIE_TAB below): taken out of
+                         the DigitalOcean app to free memory for other work.
 
 Run with:
     streamlit run scripts/07_dashboard.py
@@ -68,10 +70,18 @@ import config as omip_cfg  # noqa: E402  (OMIPForecast config)
 # Load OMIEForecast config via importlib  (avoids module-name collision)
 # ---------------------------------------------------------------------------
 # -----------------------------------------------------------------------------
-# Feature flag — temporarily hide the OMIE tab for the executive presentation.
-# Flip back to True once the OMIE model is tuned / MAE lowered.
+# Feature flag — the OMIE forecast tab.
+# OFF since 15/12/2026, at the user's request: the OMIE forecast models were
+# taken out of the DigitalOcean app for now, to free room on the 1 GiB service
+# for more important work. While shown, the tab kept ~100 MB resident (the
+# 78k x 82 feature master + the 24 hourly models) and peaked near 190 MB while
+# reading them. Its files (models, master_hourly.csv, forecasts) are no longer
+# in git and the daily workflow no longer refreshes them (OMIE_ENABLED in
+# .github/workflows/daily-omip-update.yml). To bring it back: restore those
+# folders from the last commit that had them (`git log -- omie_forecast/models`),
+# un-ignore them in .gitignore, set OMIE_ENABLED to "true" and this to True.
 # -----------------------------------------------------------------------------
-SHOW_OMIE_TAB: bool = True
+SHOW_OMIE_TAB: bool = False
 
 
 class _SkipTabSignal(Exception):
@@ -111,7 +121,9 @@ _OMIE_LOAD_ERROR = ""
 omie_cfg         = None
 
 _omie_cfg_file = _OMIE_ROOT / "config.py"
-if _omie_cfg_file.exists():
+if not SHOW_OMIE_TAB:
+    _OMIE_LOAD_ERROR = "OMIE forecast tab is switched off (SHOW_OMIE_TAB)"
+elif _omie_cfg_file.exists():
     try:
         _spec    = importlib.util.spec_from_file_location("omie_config", _omie_cfg_file)
         omie_cfg = importlib.util.module_from_spec(_spec)
@@ -373,8 +385,9 @@ _omip_wf     = omip_load_walkforward()
 # ===================================================================
 st.sidebar.title("⚡ Nossa Energia")
 st.sidebar.caption(
-    "Controlos das tabs de previsão (OMIP e OMIE). "
-    "Os filtros do Dashboard Trading estão na própria tab."
+    ("Controlos das tabs de previsão (OMIP e OMIE). " if SHOW_OMIE_TAB
+     else "Controlos da tab de previsão OMIP. ")
+    + "Os filtros do Dashboard Trading estão na própria tab."
 )
 st.sidebar.markdown("---")
 

@@ -5,7 +5,9 @@ Production-quality forecasting system for **OMIP forward contracts** on the Iber
 ## Dashboard Trading (main tab)
 
 The Streamlit app (`scripts/07_dashboard.py`) opens on **Dashboard Trading**, followed by **Dashboard Pricing**;
-the OMIP and OMIE price forecasts are secondary tabs. The trading tab shows, for any period:
+the OMIP price forecast is a secondary tab. (The OMIE day-ahead forecast tab is switched off since 15/12/2026 and its
+models and data are no longer deployed — see `SHOW_OMIE_TAB` in `scripts/07_dashboard.py`.) The trading tab shows,
+for any period:
 
 | Sub-tab | What it answers |
 |---------|-----------------|

@@ -20,8 +20,7 @@ data/raw/omie_es_zips/
 *.pkl
 logs/*.log
 
-# OMIEForecast subfolder — exclude raw downloads and logs, keep processed
-# outputs and trained models (≈10 MB total — needed by the dashboard).
+# OMIEForecast subfolder — exclude raw downloads and logs.
 omie_forecast/data/raw/
 omie_forecast/logs/
 # Per-hour training sets are a pure re-slice of master_hourly.csv
@@ -29,11 +28,17 @@ omie_forecast/logs/
 # another 44 MB). 02 regenerates them before 03/03b/04 read them, and the
 # dashboard never opens them, so they are build artifacts, not source data.
 omie_forecast/data/processed/hourly_dataset_h*.csv
-# Allow the 48 OMIE model pkls (LASSO + LightGBM boosters) through the
-# global "*.pkl" rule above.
-!omie_forecast/models/
-!omie_forecast/models/*.pkl
-!omie_forecast/models/*.csv
+# Since 15/12/2026 the OMIE forecast is switched off (SHOW_OMIE_TAB in
+# scripts/07_dashboard.py, OMIE_ENABLED in the daily workflow) and its data,
+# models and forecasts (~60 MB) are no longer deployed: kept only on the PCs
+# that have them (the «Compra OMIE» pricing reads the pre-11/2024 prices from
+# master_hourly.csv). The code (omie_forecast/config.py, scripts/) stays.
+# To bring it back, delete these three lines and restore the folders from git
+# history; the 48 model pkls then also need the negations below the "*.pkl"
+# rule again: !omie_forecast/models/  !omie_forecast/models/*.pkl  !…/*.csv
+omie_forecast/data/processed/
+omie_forecast/models/
+omie_forecast/outputs/
 
 # IDE
 .idea/

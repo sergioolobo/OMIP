@@ -54,6 +54,12 @@ jobs:
     # would otherwise be (wrongly) considered "fresh".
     env:
       FORCE_REFRESH: "1"
+      # OMIE day-ahead forecast sub-pipeline: OFF since 15/12/2026, at the
+      # user's request — the OMIE models were taken out of the DigitalOcean
+      # app for now (SHOW_OMIE_TAB in scripts/07_dashboard.py) and their files
+      # are no longer in git, so there is nothing to refresh or commit.
+      # Set to "true" again together with that flag to bring it back.
+      OMIE_ENABLED: "false"
 
     steps:
       - name: Checkout repo
@@ -133,6 +139,7 @@ jobs:
       # master and does a one-time full ENTSO-E fetch.
       # =================================================================
       - name: OMIE — restore raw-data cache
+        if: env.OMIE_ENABLED == 'true'
         uses: actions/cache@v4
         with:
           path: omie_forecast/data/raw
@@ -140,29 +147,33 @@ jobs:
           restore-keys: omie-raw-
 
       - name: OMIE — write .env (ENTSO-E key)
+        if: env.OMIE_ENABLED == 'true'
         env:
           ENTSOE_API_KEY: ${{ secrets.ENTSOE_API_KEY }}
         run: echo "ENTSOE_API_KEY=${ENTSOE_API_KEY}" > omie_forecast/.env
 
       - name: OMIE 01b — incremental data refresh
+        if: env.OMIE_ENABLED == 'true'
         continue-on-error: true
         run: python omie_forecast/scripts/01b_refresh_incremental.py
 
       - name: OMIE 02 — build features
+        if: env.OMIE_ENABLED == 'true'
         continue-on-error: true
         run: python omie_forecast/scripts/02_build_features.py
 
       - name: OMIE 03 — train LASSO models
-        if: steps.cadence.outputs.retrain == 'true'
+        if: env.OMIE_ENABLED == 'true' && steps.cadence.outputs.retrain == 'true'
         continue-on-error: true
         run: python omie_forecast/scripts/03_train_models.py
 
       - name: OMIE 03b — train residual boosters
-        if: steps.cadence.outputs.retrain == 'true'
+        if: env.OMIE_ENABLED == 'true' && steps.cadence.outputs.retrain == 'true'
         continue-on-error: true
         run: python omie_forecast/scripts/03b_train_residual_booster.py
 
       - name: OMIE 05 — generate forecast
+        if: env.OMIE_ENABLED == 'true'
         continue-on-error: true
         run: python omie_forecast/scripts/05_forecast.py
 
@@ -178,15 +189,16 @@ jobs:
 
           # Stage only the folders the pipeline legitimately updates.
           # Avoids accidentally committing logs or virtualenv junk.
-          # OMIE: commit processed master, forecasts and models — NOT data/raw
-          # (gitignored; persisted via the Actions cache instead).
+          # OMIE (switched off, see OMIE_ENABLED): its folders are no longer
+          # tracked, and they must NOT be listed here — `git add` with a path
+          # that does not exist stages nothing at all, which would silently
+          # drop the OMIP refresh too. When OMIE is back, add them again:
+          #   omie_forecast/data/processed omie_forecast/outputs/forecasts
+          #   omie_forecast/models
           git add scripts/data/processed \
                   scripts/data/raw \
                   scripts/outputs \
-                  scripts/models \
-                  omie_forecast/data/processed \
-                  omie_forecast/outputs/forecasts \
-                  omie_forecast/models || true
+                  scripts/models || true
 
           if git diff --cached --quiet; then
             echo "::notice::No changes — nothing to commit."
