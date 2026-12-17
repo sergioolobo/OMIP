@@ -1,0 +1,7 @@
+contract,forecast_date,horizon_days,current_price,point_forecast,lower_80ci,upper_80ci,signal
+Q2_27,2026-12-17,30,84.0,92.4,90.13,94.67,Potential Opportunity
+Q2_27,2026-12-17,60,84.0,93.73,90.7,96.75,Potential Opportunity
+Q2_27,2026-12-17,90,84.0,91.48,87.7,95.26,Potential Opportunity
+YR28,2026-12-17,30,68.25,66.27,64.43,68.12,Neutral
+YR28,2026-12-17,60,68.25,66.97,64.51,69.42,Neutral
+YR28,2026-12-17,90,68.25,67.26,64.19,70.33,Neutral
