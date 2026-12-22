@@ -1,0 +1,16 @@
+[Unit]
+Description=Dashboard Trading: dias mais recentes dos dados publicos da REN
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+StartLimitIntervalSec=6h
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+User=ubuntu
+LoadCredentialEncrypted=palavra:/etc/credstore.encrypted/trading-publico.palavra
+ExecStart=/opt/dashboard-trading/correr.sh
+TimeoutStartSec=40min
+Restart=on-failure
+RestartSec=20min

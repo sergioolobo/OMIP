@@ -1,0 +1,9 @@
+[Unit]
+Description=Dashboard Trading: dados publicos da REN, todos os dias as 10:00
+
+[Timer]
+OnCalendar=*-*-* 10:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

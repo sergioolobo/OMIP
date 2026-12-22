@@ -32,6 +32,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+try:
+    from scripts import trading_publico
+except ImportError:                      # corrido a partir da pasta scripts (testes)
+    import trading_publico
+
 RAIZ = Path(__file__).resolve().parent.parent / "trading"
 MARCA = b"NETRD1"
 PBKDF2 = 600_000
@@ -65,8 +70,9 @@ def origem(raiz: Path = RAIZ) -> str | None:
 
 def assinatura(raiz: Path = RAIZ) -> str:
     """Muda quando os ficheiros mudam: serve de chave à cache do Streamlit."""
-    pasta = raiz / ("dados" if origem(raiz) == "claro" else "pub")
-    return "|".join(f"{p.name}:{p.stat().st_size}:{p.stat().st_mtime_ns}" for p in sorted(pasta.glob("*")))
+    pastas = ("dados",) if origem(raiz) == "claro" else ("pub", "publico")
+    return "|".join(f"{q}/{p.name}:{p.stat().st_size}:{p.stat().st_mtime_ns}"
+                    for q in pastas for p in sorted((raiz / q).glob("*")))
 
 
 def ler_claro(raiz: Path = RAIZ) -> dict[str, str]:
@@ -92,11 +98,27 @@ def _decifrar(dados: bytes, palavra: str, chaves: dict) -> dict[str, str]:
 
 
 def ler_cifrado(palavra: str, raiz: Path = RAIZ) -> dict[str, str]:
-    """Abre trading/pub/*.bin e junta os meses outra vez num ficheiro de cada tipo."""
+    """Os dados que o computador da empresa publica (trading/pub) e, por cima, os dias mais recentes dos
+    dados públicos da REN (trading/publico, trading_publico.py), se houver. Se esses não abrirem, o
+    dashboard mostra os primeiros na mesma e di-lo."""
     chaves: dict = {}
+    textos = _ler_pasta(raiz / "pub", palavra, chaves)
+    if any((raiz / "publico").glob("*.bin")):
+        try:
+            textos = trading_publico.juntar(textos, _ler_pasta(raiz / "publico", palavra, chaves))
+        except Exception as e:
+            meta = json.loads(textos.get("meta.json") or "{}")
+            meta.setdefault("avisos", []).insert(0, "Os dados públicos da REN de trading/publico não se leram "
+                                                    f"({type(e).__name__}): só estão os do computador da empresa.")
+            textos["meta.json"] = json.dumps(meta, ensure_ascii=False)
+    return textos
+
+
+def _ler_pasta(pasta: Path, palavra: str, chaves: dict) -> dict[str, str]:
+    """Abre os *.bin de uma pasta e junta os meses outra vez num ficheiro de cada tipo."""
     partes: dict[str, list[str]] = {}
     saida: dict[str, str] = {}
-    for caminho in sorted((raiz / "pub").glob("*.bin")):
+    for caminho in sorted(pasta.glob("*.bin")):
         for nome, texto in _decifrar(caminho.read_bytes(), palavra, chaves).items():
             if nome in _POR_MES:
                 cab, _, corpo = texto.partition("\n")
