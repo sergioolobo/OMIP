@@ -281,7 +281,7 @@ def _compras(per, d):
     st.subheader("Histórico das compras")
     h = TD.racios(d).sort_values("dia", ascending=False)
     h["sem"] = h["dia"].dt.dayofweek.map(lambda i: TD.DIAS_SEMANA[i])
-    h["estado"] = h["estado"].map({"D": "Definitiva", "P": "Provisória"}).fillna("—")
+    h["estado"] = h["estado"].map({"D": "Definitiva", "P": "Provisória", "E": "Dados públicos"}).fillna("—")
     _tabela(h, _COL_HIST, "tab_hist", altura=390, baixar="compras_nossa_energia.csv")
     st.caption("Um dia por linha, do mais recente para o mais antigo. Compra = posição final na REN; consumo = "
                "quantidade verificada. O dia é o do mercado (hora de Espanha).")
@@ -710,7 +710,8 @@ def _mercado(agentes_dia, agentes, ini, fim, meta):
                f"{b['dia'].min():%d/%m/%Y} a {b['dia'].max():%d/%m/%Y}: custo dos desvios em € por MWh, "
                f"**média simples dos dias** do período, como a «MÉDIA ANUAL» do livro. Os dias sem consumo de um "
                f"agente não contam, e a NOSSA Energia é a linha escrita à mão no livro (os dias por preencher não "
-               f"contam).")
+               f"contam)." + (f" O livro vai até {pd.Timestamp(fonte['livro_ate']):%d/%m/%Y}; os dias a seguir vêm "
+                              "diretamente dos dados públicos da REN." if fonte.get("livro_ate") else ""))
     k = st.columns(4)
     if not nos.empty:
         x = nos.iloc[0]
@@ -783,7 +784,8 @@ def _dados(q):
         f"- **Liquidação da REN** (posição final, quantidade verificada, preços, encargos): "
         f"{meta.get('liquidacao', {}).get('de', '—')} a {meta.get('liquidacao', {}).get('ate', '—')} "
         f"({meta.get('liquidacao', {}).get('dias', '—')} dias) — da base de dados da empresa, onde a aplicação "
-        f"da REN sincroniza os documentos A11, A44 e A49, completada com os livros «Cálculo do CGS».\n"
+        f"da REN sincroniza os documentos A11, A44 e A49, completada com os livros «Cálculo do CGS» e, nos "
+        f"dias que ainda lá não estão, com os dados públicos da REN.\n"
         f"- **Ofertas enviadas** (XML do diário): {meta.get('ofertas', {}).get('de', '—')} a "
         f"{meta.get('ofertas', {}).get('ate', '—')}.\n"
         f"- **Preços de mercado** (OMIE Portugal e preços de desvio da REN, públicos): "
@@ -817,6 +819,25 @@ def _dados(q):
 # ---------------------------------------------------------------------------
 # Entrada
 # ---------------------------------------------------------------------------
+ATRASO_MAX = 6      # dias: a REN publica cada dia uns três dias depois; mais do que isto, alguma coisa parou
+
+
+def _origem_dos_dias(d_all, ini, fim, hoje=None):
+    """Diz que dias vêm dos dados públicos da REN e avisa se a liquidação parou (22/12/2026: esteve parada em
+    12/12 sem o dashboard dizer nada)."""
+    hoje = pd.Timestamp(hoje or dt.date.today())
+    ultimo = d_all["dia"].max()
+    if (hoje - ultimo).days > ATRASO_MAX:
+        st.warning(f"A liquidação está parada em {ultimo:%d/%m/%Y}, há {(hoje - ultimo).days} dias. O normal são três "
+                   "ou quatro: a REN deixou de publicar ou a atualização diária falhou.")
+    pub = d_all[(d_all["estado"] == "E") & (d_all["dia"] >= ini) & (d_all["dia"] <= fim)]["dia"]
+    if len(pub):
+        quais = f"{pub.min():%d/%m/%Y}" if len(pub) == 1 else f"{pub.min():%d/%m/%Y} a {pub.max():%d/%m/%Y}"
+        st.caption(f"Dados públicos da REN: {len(pub)} dia(s), {quais}. Os documentos da liquidação desses dias ainda não "
+                   "chegaram à base da empresa. Quantidades, compras e preços são os da REN; os encargos ainda podem ser "
+                   "revistos.")
+
+
 def render() -> None:
     q = _obter()
     if q is None:
@@ -843,6 +864,7 @@ def render() -> None:
     ultimo = d_all["dia"].max()
     st.caption(f"{len(d)} dias liquidados no intervalo · último dia liquidado pela REN: {ultimo:%d/%m/%Y} · "
                f"dados gerados a {q['meta'].get('gerado', '—')}")
+    _origem_dos_dias(d_all, ini, fim)
     abas = st.tabs(["Resumo", "Compras", "Desvios", "Preços", "CGS", "Versões", "Mercado", "Dados"])
     with abas[0]:
         _resumo(p, d, d_ant, ag, grao, ref)
