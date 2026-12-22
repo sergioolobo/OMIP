@@ -4,10 +4,11 @@ Production-quality forecasting system for **OMIP forward contracts** on the Iber
 
 ## Dashboard Trading (main tab)
 
-The Streamlit app (`scripts/07_dashboard.py`) opens on **Dashboard Trading**, followed by **Dashboard Pricing**;
-the OMIP price forecast is a secondary tab. (The OMIE day-ahead forecast tab is switched off since 15/12/2026 and its
-models and data are no longer deployed — see `SHOW_OMIE_TAB` in `scripts/07_dashboard.py`.) The trading tab shows,
-for any period:
+The Streamlit app (`scripts/07_dashboard.py`) opens on **Dashboard Trading**, followed by **Dashboard Pricing**.
+The two forecast tabs are switched off for now, to free memory: OMIP since 22/12/2026 (`SHOW_OMIP_TAB` in
+`scripts/07_dashboard.py`; the pipeline below still runs every day and feeds the OMIP quotes of the Pricing simulator)
+and OMIE day-ahead since 15/12/2026 (`SHOW_OMIE_TAB`; its models and data are no longer deployed). The trading tab
+shows, for any period:
 
 | Sub-tab | What it answers |
 |---------|-----------------|
@@ -37,7 +38,7 @@ python trading_dados.py --publicar    # encrypts, then commits and pushes tradin
 
 **This repository is public and so is the server**, so company data only ever reaches git encrypted
 (`trading/pub/`, Fernet with a key derived from a password by PBKDF2-HMAC-SHA256). The dashboard asks
-for that password before showing the trading tab; the forecast tabs stay open. `trading/dados/` (plain
+for that password before showing the trading tab. `trading/dados/` (plain
 CSV) is git-ignored and exists only on the PC that generates it — when it is present the dashboard
 reads it and asks for nothing. The password is typed in a terminal (`--palavra-passe`), never passed
 as an argument, and is stored on that PC with Windows DPAPI.

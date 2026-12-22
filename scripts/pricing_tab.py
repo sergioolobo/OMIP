@@ -74,7 +74,7 @@ def _obter() -> dict | None:
                     st.session_state.pop(chave, None)
     st.markdown("#### 🔒 Área reservada à equipa da NOSSA Energia")
     st.caption("Os tarifários, os preços e os clientes só se abrem com a palavra-passe da equipa (a mesma do "
-               "Dashboard Trading). As previsões OMIP e OMIE continuam abertas.")
+               "Dashboard Trading).")
     with st.form("pricing_entrada"):
         tentativa = st.text_input("Palavra-passe", type="password")
         if st.form_submit_button("Entrar") and tentativa:

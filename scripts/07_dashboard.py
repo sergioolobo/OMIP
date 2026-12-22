@@ -1,7 +1,7 @@
 """
 07_dashboard.py — Dashboard Trading
 =================================================
-Four top-level tabs:
+Four top-level tabs (the two forecast tabs are switched off for now):
 
   🏠 Dashboard Trading — the main tab: purchase history, imbalances (excess /
                          deficit) and what they cost, OMIE and imbalance prices,
@@ -23,6 +23,8 @@ Four top-level tabs:
 
   📊 Previsão OMIP     — Iberian electricity futures forecasts (secondary)
                          Sub-tabs: Forecasts | Fundamentals | Model Performance
+                         OFF since 22/12/2026 (SHOW_OMIP_TAB below), to free
+                         memory; the pipeline still runs every day on GitHub.
 
   ⚡ Previsão OMIE     — 7-day hourly day-ahead price forecast (secondary)
                          (24 independent LASSO models, one per clock hour)
@@ -82,6 +84,28 @@ import config as omip_cfg  # noqa: E402  (OMIPForecast config)
 # un-ignore them in .gitignore, set OMIE_ENABLED to "true" and this to True.
 # -----------------------------------------------------------------------------
 SHOW_OMIE_TAB: bool = False
+
+# -----------------------------------------------------------------------------
+# Feature flag — the OMIP forecast tab.
+# SUSPENDED since 22/12/2026, at the user's request: it was the heaviest part of
+# the app (every session loaded the XGBoost/ridge bundles, scored the whole
+# master dataset and fitted a statsmodels trend line per contract). While off,
+# none of its data or models is read and xgboost, scikit-learn and statsmodels
+# are not even imported by the web process.
+# Unlike OMIE, the daily workflow keeps running and its files stay in git: the
+# tariff simulator of the Pricing tab reads the OMIP quotes it refreshes
+# (scripts/data/raw/omip_futures_historical.csv), and the forecasts and models
+# stay up to date. To bring the tab back, set this to True — nothing else.
+# -----------------------------------------------------------------------------
+SHOW_OMIP_TAB: bool = False
+
+
+# The forecast tabs in the app, for the texts of the page ("" when both are off).
+_PREVISOES = {
+    (True, True): "previsões OMIP e OMIE",
+    (True, False): "previsão OMIP",
+    (False, True): "previsão OMIE",
+}.get((SHOW_OMIP_TAB, SHOW_OMIE_TAB), "")
 
 
 class _SkipTabSignal(Exception):
@@ -230,10 +254,8 @@ with _hdr[0]:
     if _LOGO_PATH.exists():
         st.image(str(_LOGO_PATH), width=200)
 with _hdr[1]:
-    _subtitle = (
-        "NOSSA Energia — compras, desvios e preços · previsões OMIP e OMIE"
-        if SHOW_OMIE_TAB else
-        "NOSSA Energia — compras, desvios e preços · previsão OMIP"
+    _subtitle = "NOSSA Energia — compras, desvios e preços" + (
+        f" · {_PREVISOES}" if _PREVISOES else ""
     )
     st.markdown(
         f'<h1 style="margin-bottom:0; color:{ORANGE} !important;">'
@@ -375,21 +397,26 @@ else:
     # the conditional checks inside the hidden OMIE block well-typed.
     _omie_hist = pd.DataFrame()
     _omie_fc   = pd.DataFrame()
-_omip_master = omip_load_master()
-_omip_fc     = omip_load_forecast()
-_omip_wf     = omip_load_walkforward()
+if SHOW_OMIP_TAB:
+    _omip_master = omip_load_master()
+    _omip_fc     = omip_load_forecast()
+    _omip_wf     = omip_load_walkforward()
+else:
+    _omip_master = _omip_fc = _omip_wf = pd.DataFrame()
 
 
 # ===================================================================
 # Sidebar
 # ===================================================================
-st.sidebar.title("⚡ Nossa Energia")
-st.sidebar.caption(
-    ("Controlos das tabs de previsão (OMIP e OMIE). " if SHOW_OMIE_TAB
-     else "Controlos da tab de previsão OMIP. ")
-    + "Os filtros do Dashboard Trading estão na própria tab."
-)
-st.sidebar.markdown("---")
+# It only holds the controls of the forecast tabs: with both off nothing is
+# written to it and Streamlit does not show it at all.
+if _PREVISOES:
+    st.sidebar.title("⚡ Nossa Energia")
+    st.sidebar.caption(
+        f"Controlos: {_PREVISOES}. "
+        "Os filtros do Dashboard Trading estão na própria tab."
+    )
+    st.sidebar.markdown("---")
 
 # ── OMIE sidebar controls ── (hidden when SHOW_OMIE_TAB is False)
 _omie_sidebar_ctx = (
@@ -440,8 +467,14 @@ with _omie_sidebar_ctx:
         else:
             st.warning(f"OMIEForecast unavailable: {_OMIE_LOAD_ERROR}")
 
-# ── OMIP sidebar controls ──
-with st.sidebar.expander("📊 Previsão OMIP — controlos", expanded=False):
+# ── OMIP sidebar controls ── (hidden when SHOW_OMIP_TAB is False)
+_omip_sidebar_ctx = (
+    st.sidebar.expander("📊 Previsão OMIP — controlos", expanded=False)
+    if SHOW_OMIP_TAB else _SkipContext()
+)
+with _omip_sidebar_ctx:
+    if not SHOW_OMIP_TAB:
+        raise _SkipTabSignal
     # Only contracts still open for trading. A position past its last trading
     # day is dead — showing a forecast for it would be misleading, so it drops
     # off the dashboard automatically the day after it expires.
@@ -496,19 +529,17 @@ with st.sidebar.expander("📊 Previsão OMIP — controlos", expanded=False):
 # TOP-LEVEL TABS
 # ===================================================================
 # The trading dashboard is the main (first, default) tab; the two price
-# forecasts are secondary tabs after it.
-if SHOW_OMIE_TAB:
-    tab_trading, tab_pricing, tab_omip, _tab_omie_raw = st.tabs([
-        "🏠 Dashboard Trading", "💶 Dashboard Pricing", "📊 Previsão OMIP", "⚡ Previsão OMIE",
-    ])
-    tab_omie = _SafeTab(_tab_omie_raw)
-else:
-    # OMIE hidden — `tab_omie` becomes a swallowing context so the OMIE
-    # block below skips out cleanly.
-    tab_trading, tab_pricing, tab_omip = st.tabs([
-        "🏠 Dashboard Trading", "💶 Dashboard Pricing", "📊 Previsão OMIP",
-    ])
-    tab_omie = _SkipContext()
+# forecasts are secondary tabs after it. A hidden tab becomes a swallowing
+# context, so its block below skips out cleanly.
+_tabs = iter(st.tabs(
+    ["🏠 Dashboard Trading", "💶 Dashboard Pricing"]
+    + (["📊 Previsão OMIP"] if SHOW_OMIP_TAB else [])
+    + (["⚡ Previsão OMIE"] if SHOW_OMIE_TAB else [])
+))
+tab_trading = next(_tabs)
+tab_pricing = next(_tabs)
+tab_omip    = next(_tabs) if SHOW_OMIP_TAB else _SkipContext()
+tab_omie    = _SafeTab(next(_tabs)) if SHOW_OMIE_TAB else _SkipContext()
 
 
 # ===================================================================
@@ -873,6 +904,9 @@ with tab_omie:
 # ═══ TAB 2 — OMIP FUTURES ══════════════════════════════════════════
 # ===================================================================
 with tab_omip:
+    # Early-exit when the OMIP tab is hidden, as in the OMIE block above.
+    if not SHOW_OMIP_TAB:
+        raise _SkipTabSignal
     st_p1, st_p2, st_p3 = st.tabs([
         "OMIP Forecasts", "Fundamentals", "Model Performance"
     ])
@@ -1201,9 +1235,7 @@ with tab_omip:
 # Footer
 # ===================================================================
 st.markdown("---")
-_footer_scope = (
-    "Trading, pricing e previsões OMIP e OMIE" if SHOW_OMIE_TAB else "Trading, pricing e previsão OMIP"
-)
+_footer_scope = f"Trading, pricing e {_PREVISOES}" if _PREVISOES else "Trading e pricing"
 st.markdown(
     f'<div style="text-align:center;" class="footer-text">'
     f"NOSSA Energia &mdash; Dashboard Trading &mdash; "

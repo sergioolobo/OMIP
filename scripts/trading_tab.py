@@ -72,8 +72,7 @@ def _obter() -> dict | None:
         except TD.PalavraErrada:
             st.session_state.pop("trading_palavra", None)
     st.markdown("#### 🔒 Área reservada à equipa da NOSSA Energia")
-    st.caption("As compras, os desvios e os custos da empresa só se abrem com a palavra-passe da equipa. "
-               "As previsões OMIP e OMIE, nas outras tabs, continuam abertas.")
+    st.caption("As compras, os desvios e os custos da empresa só se abrem com a palavra-passe da equipa.")
     with st.form("trading_entrada"):
         tentativa = st.text_input("Palavra-passe", type="password")
         if st.form_submit_button("Entrar") and tentativa:
