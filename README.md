@@ -13,7 +13,7 @@ shows, for any period:
 | Sub-tab | What it answers |
 |---------|-----------------|
 | Resumo | Bought vs. consumed, net and absolute imbalance, cost of imbalances, regulation charges, CGS and total energy cost per MWh — each against the previous period — plus conclusions written from the data |
-| Compras | One line per day (purchase, consumption, imbalance, prices, costs), a 15-minute view of any day (offer sent, final position, verified consumption, prices) and the offers that did not match |
+| Compras | *Dia a dia*: one line per day (purchase, consumption, imbalance, prices, costs), a 15-minute view of any day and the offers that did not match. Then, for any chosen purchase — *Conclusões*: how the verified consumption of the reference day becomes the purchase, what to confirm before buying and, afterwards, who caused the imbalance; *Clientes e CPEs*: who consumes less and who consumes more, per customer or per CPE, with filters; *Um cliente*: one customer over time and its hourly curve |
 | Desvios | Excess and deficit, what each side cost, bias by hour and weekday, day × hour heat map |
 | Preços | OMIE day-ahead price, imbalance prices and spreads, hourly profile, the price we actually paid |
 | CGS | Imbalances + regulation charges per MWh consumed, against a reference value, by day/week/month |
@@ -22,6 +22,12 @@ shows, for any period:
 
 Code: `scripts/trading_tab.py` (UI) and `scripts/trading_dados.py` (loading + maths, no Streamlit).
 Test: `python scripts/teste_trading.py` (hand-made numbers; must print `0 falha(s)`).
+
+The three per-purchase sub-tabs of **Compras** have their own files: `scripts/compras_clientes.py` (UI), `scripts/clientes_dados.py`
+(loading + maths) and `scripts/teste_clientes.py` (test). Its data comes from `clientes_dados.py` in the «Compra OMIE» project, from the load curves
+the daily purchase already downloaded: `clientes/dados/` is plain and git-ignored, `clientes/pub/` is encrypted like
+`trading/pub/`. Customer tax numbers, bank accounts, e-mails and phone numbers are never included. With neither folder
+those sub-tabs say there is no data yet and everything else works as usual.
 
 ### Where the data comes from
 

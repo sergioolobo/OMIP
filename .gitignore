@@ -54,3 +54,5 @@ Thumbs.db
 trading/dados/
 # Dashboard Pricing: o mesmo (pricing_dados.py, no projeto Compra OMIE); para o servidor vai pricing/pub, cifrado.
 pricing/dados/
+# Consumo por cliente (aba «Compras» do Dashboard Trading): o mesmo (clientes_dados.py, no projeto Compra OMIE); para o servidor só clientes/pub, cifrado.
+clientes/dados/

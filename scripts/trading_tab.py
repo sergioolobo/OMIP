@@ -22,6 +22,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+import compras_clientes
 import trading_dados as TD
 from trading_dados import n
 
@@ -277,7 +278,14 @@ _COL_HIST = {
 }
 
 
-def _compras(per, d):
+def _compras(per, d, per_todos, d_todos):
+    subs = st.tabs(["Dia a dia", *compras_clientes.SUB_ABAS])
+    with subs[0]:
+        _dia_a_dia(per, d)
+    compras_clientes.render(subs[1:], per_todos, d_todos)     # um defeito lá fica lá: não esconde o resto
+
+
+def _dia_a_dia(per, d):
     st.subheader("Histórico das compras")
     h = TD.racios(d).sort_values("dia", ascending=False)
     h["sem"] = h["dia"].dt.dayofweek.map(lambda i: TD.DIAS_SEMANA[i])
@@ -869,7 +877,7 @@ def render() -> None:
     with abas[0]:
         _resumo(p, d, d_ant, ag, grao, ref)
     with abas[1]:
-        _compras(p, d)
+        _compras(p, d, per, d_all)
     with abas[2]:
         _desvios(p, d, ag, grao)
     with abas[3]:

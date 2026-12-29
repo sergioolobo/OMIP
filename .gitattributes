@@ -5,4 +5,5 @@
 trading/pub/*.bin binary
 trading/publico/*.bin binary
 pricing/pub/*.bin binary
+clientes/pub/*.bin binary
 scripts/servidor_publico/* text eol=lf
