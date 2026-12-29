@@ -180,6 +180,7 @@ st.set_page_config(
 
 import trading_tab  # noqa: E402  (needs set_page_config to have run first)
 import pricing_tab  # noqa: E402
+import compra_tab  # noqa: E402
 
 # ===================================================================
 # Branding colours
@@ -532,12 +533,13 @@ with _omip_sidebar_ctx:
 # forecasts are secondary tabs after it. A hidden tab becomes a swallowing
 # context, so its block below skips out cleanly.
 _tabs = iter(st.tabs(
-    ["🏠 Dashboard Trading", "💶 Dashboard Pricing"]
+    ["🏠 Dashboard Trading", "💶 Dashboard Pricing", "🛒 Compra"]
     + (["📊 Previsão OMIP"] if SHOW_OMIP_TAB else [])
     + (["⚡ Previsão OMIE"] if SHOW_OMIE_TAB else [])
 ))
 tab_trading = next(_tabs)
 tab_pricing = next(_tabs)
+tab_compra  = next(_tabs)
 tab_omip    = next(_tabs) if SHOW_OMIP_TAB else _SkipContext()
 tab_omie    = _SafeTab(next(_tabs)) if SHOW_OMIE_TAB else _SkipContext()
 
@@ -566,6 +568,17 @@ with tab_pricing:
     except Exception as _pricing_err:  # never let this tab take the others down
         st.error(f"O Dashboard Pricing não conseguiu abrir os dados: {_pricing_err}")
         st.exception(_pricing_err)
+
+
+# ===================================================================
+# ═══ TAB — COMPRA ═══════════════════════════════════════════════════
+# ===================================================================
+with tab_compra:
+    try:
+        compra_tab.render()
+    except Exception as _compra_err:  # never let this tab take the others down
+        st.error(f"A compra não conseguiu abrir: {_compra_err}")
+        st.exception(_compra_err)
 
 
 # ===================================================================
