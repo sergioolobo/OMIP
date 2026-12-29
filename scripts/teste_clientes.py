@@ -83,6 +83,10 @@ confere("o caminho soma o valor da compra", [a for a, _ in l] == ["Consumo verif
         "Perdas, CPEs sem curvas e a 1.ª hora", "Compra calculada, sem as margens"] and perto(sum(v for _, v in l[:-1]), 90.0, 0.05) and l[-1][1] == 90.0, l)
 l = CD.partes(rev, 93.5)
 confere("com a oferta enviada sai o arredondamento", l[-2:] == [("Arredondamento (as margens)", 3.5), ("Oferta enviada", 93.5)], l)
+natal = {**rev, "compra_es": 95.6, "partes": {**rev["partes"], "natal": {"cpes": 1591, "mwh": 5.6}}}
+l = CD.partes(natal)
+confere("a proporção do Natal e do Ano Novo tem linha própria, e a soma dá a compra", ("Proporção do Natal e do Ano Novo (1591)", 5.6) in l
+        and perto(sum(v for _, v in l[:-1]), 95.6, 0.05) and l[-1][1] == 95.6, l)
 confere("sem a revisão, ou sem o consumo verificado, não há caminho", CD.partes(None) == [] and CD.partes({"dia": "2026-12-09", "sem_verificado": "x"}) == [])
 
 # depois de consumido: a compra de 16/12 copiou 09/12

@@ -177,8 +177,8 @@ def partes(revisao: dict | None, inserido: float | None = None) -> list[tuple[st
     dia = pd.Timestamp(revisao["dia"])
     linhas = [(f"Consumo verificado a {dia:%d/%m}", revisao["verificado"])]
     for k, nome in (("ferias", "Clientes de férias"), ("sairam", "CPEs que saíram"), ("entraram", "CPEs que entraram"),
-                    ("outro_dia", "CPEs com a curva de outro dia")):
-        if abs(p[k]["mwh"]) >= 0.05:
+                    ("outro_dia", "CPEs com a curva de outro dia"), ("natal", "Proporção do Natal e do Ano Novo")):
+        if k in p and abs(p[k]["mwh"]) >= 0.05:      # as revisões de antes de 29/12/2026 não têm a do Natal
             linhas.append((f"{nome} ({p[k]['cpes']})", p[k]["mwh"]))
     linhas.append(("Perdas, CPEs sem curvas e a 1.ª hora", p["resto"]["mwh"]))
     if inserido is None:
