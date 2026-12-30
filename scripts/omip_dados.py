@@ -40,6 +40,7 @@ MES = [m[:3] for m in MESES]
 DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 _EN = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1)}
 ZONAS = {"pt": "Portugal", "es": "Espanha"}
+PRECOS = ("pt", "es", "sol")                # a carga base de cada zona e o solar, que só há em Espanha
 COMPARAR = {"1 semana": pd.DateOffset(weeks=1), "1 mês": pd.DateOffset(months=1), "3 meses": pd.DateOffset(months=3)}
 SESSOES_TENDENCIA = 30
 SESSOES_MINIMO_12M = 5                      # com menos cotações do que isto, a média de 12 meses não diz nada
@@ -90,13 +91,13 @@ def _fim_do_mes(ano: int, mes: int) -> dt.date:
 
 
 def quadros(textos: dict[str, str]) -> dict:
-    """Os textos -> {'cot': sessao, contrato, pt, es; 'contratos'; 'sessoes'; 'omie'; 'indice': uma linha por sessão; 'meta'}."""
-    partes = [pd.read_csv(io.StringIO(textos[k]), dtype={"contrato": "string", "pt": "float64", "es": "float64"})
+    """Os textos -> {'cot': sessao, contrato, pt, es, sol; 'contratos'; 'sessoes'; 'omie'; 'indice': uma linha por sessão; 'meta'}."""
+    partes = [pd.read_csv(io.StringIO(textos[k]), dtype={"contrato": "string", **{p: "float64" for p in PRECOS}})
               for k in sorted(textos) if k.startswith("sessoes_")]
     meta = json.loads(textos.get("meta.json") or "{}")
     if not partes:
         return {"cot": pd.DataFrame(), "meta": meta}
-    cot = pd.concat(partes, ignore_index=True)
+    cot = pd.concat(partes, ignore_index=True).reindex(columns=["sessao", "contrato", *PRECOS])
     cot["sessao"] = pd.to_datetime(cot["sessao"], format="%Y-%m-%d")
     cot["contrato"] = cot["contrato"].astype("category")
     cot = cot.sort_values(["sessao", "contrato"], ignore_index=True)
@@ -115,7 +116,7 @@ def quadros(textos: dict[str, str]) -> dict:
 def na_sessao(q: dict, sessao: pd.Timestamp) -> pd.DataFrame:
     """As cotações da sessão, com o período de cada contrato, dos meses para os anos e por ordem de entrega."""
     c = q["cot"]
-    d = c.loc[c["sessao"] == sessao, ["contrato", "pt", "es"]].set_index("contrato")
+    d = c.loc[c["sessao"] == sessao, ["contrato", *PRECOS]].set_index("contrato")
     d.index = d.index.astype(str)
     d = d.join(q["contratos"])
     return d.assign(_o=d["tipo"].map(list(TIPOS).index)).sort_values(["_o", "inicio"]).drop(columns="_o")
@@ -220,7 +221,7 @@ def serie(q: dict, nome: str) -> pd.DataFrame:
 def series(q: dict, nomes) -> dict[str, pd.DataFrame]:
     c = q["cot"]
     c = c[c["contrato"].isin(list(nomes))]
-    return {str(k): g.set_index("sessao")[["pt", "es"]] for k, g in c.groupby("contrato", observed=True)}
+    return {str(k): g.set_index("sessao")[list(PRECOS)] for k, g in c.groupby("contrato", observed=True)}
 
 
 def variacao(s: pd.Series, desde: pd.DateOffset) -> float:
@@ -253,7 +254,7 @@ def _cartao(titulo: str, curto: str, ajuda: str, s: pd.Series) -> dict:
 
 
 def quadro(q: dict, zona: str, hoje: pd.Timestamp) -> pd.DataFrame:
-    """A tabela de uma zona: o preço, a variação face à sessão anterior, os últimos 12 meses e a tendência de cada contrato."""
+    """A tabela de uma das colunas de PRECOS: o preço, a variação face à sessão anterior, os últimos 12 meses e a tendência de cada contrato."""
     sessao = q["sessoes"][-1]
     d = por_entregar(na_sessao(q, sessao), sessao, hoje)
     d = d[d[zona].notna()]

@@ -141,6 +141,30 @@ def grupo_boletim() -> None:
     OP.juntar_sessao(sessoes := {D(2026, 12, 28): antes}, dia, parado)
     confere("um dia em que nada mexeu não é um boletim repetido", len(sessoes), 2)
 
+    # os solares lêem-se e conferem-se à parte
+    solar = OP.ler_paginas([*bom, pagina("FTS", {**precos_de(dia, 20), "PPA 27/31": ("5,00", "0,00")}, dia)], dia, OP.SOLAR)
+    confere("os solares, sem os PPA", (list(solar), len(solar["sol"]), solar["sol"]["YR-27"]), (["sol"], 14, (31.0, 1.0)))
+    ditos = []
+    confere("sem a tabela dos solares, a sessão não se perde", OP.com_solar(lambda: OP.ler_paginas(bom, dia, OP.SOLAR), ditos.append), {"sol": {}})
+    confere("e fica dito", "só li 0 contratos solares" in ditos[0] and ditos[0].startswith("::warning::"), True)
+    antes_sol = {"sol": {c: v[0] - 1 for c, v in solar["sol"].items()}}
+    sessoes, ditos = {D(2026, 12, 28): antes | antes_sol}, []
+    OP.juntar_sessao(sessoes, dia, lido | solar, ditos.append)
+    confere("sessão com solares", (sessoes[dia]["sol"]["YR-27"], len(sessoes[dia]["sol"]), ditos), (31.0, 10, []))
+    # 08/10/2026: os solares desceram um terço num dia, e a conta com a véspera bate; sem a véspera, é suspeito
+    desce = {"sol": {c: (v[0] - 1, -0.3 * v[0]) for c, v in solar["sol"].items()}}
+    vespera = antes | {"sol": {c: p - m for c, (p, m) in desce["sol"].items()}}
+    OP.juntar_sessao(sessoes := {D(2026, 12, 28): vespera}, dia, lido | desce, ditos.append)
+    confere("uma grande descida que bate com a véspera entra", (len(sessoes[dia]["sol"]), ditos), (10, []))
+    rebenta("a mesma, sem nada com que conferir", lambda: OP._conferir({}, dia, desce), "A coluna está errada")
+    ma = {"sol": {c: (v[0] * 2, v[1]) for c, v in solar["sol"].items()}}
+    sessoes = {D(2026, 12, 28): antes | antes_sol}
+    OP.juntar_sessao(sessoes, dia, lido | ma, ditos.append)
+    confere("solares que não batem ficam de fora, e a carga base entra", (sessoes[dia]["sol"], sessoes[dia]["pt"]["YR-27"], "ficam de fora" in ditos[-1]), ({}, 111.0, True))
+    amanha = {z: {c: (v[0] + 1, 1.0) for c, v in l.items()} for z, l in (lido | solar).items()}
+    OP.juntar_sessao(sessoes, D(2026, 12, 30), amanha, ditos.append)
+    confere("no dia seguinte voltam, conferidos com a última sessão que os tem", (sessoes[D(2026, 12, 30)]["sol"]["YR-27"], "falta a sessão anterior" in ditos[-1]), (32.0, True))
+
 
 # ---------------------------------------------------------------------------
 # A corrida
@@ -215,7 +239,7 @@ def grupo_corrida() -> None:
     with tempfile.TemporaryDirectory() as t:
         raiz, sal = Path(t), b"0123456789abcdef"
         chave = TP._derivar("ensaio", sal)
-        sessoes = {D(2025, 12, 30): antes, D(2026, 12, 29): {"pt": {"YR-27": 111.35, "M Jan-27": 1.0}, "es": {"YR-27": 110.35}}}
+        sessoes = {D(2025, 12, 30): antes | {"sol": {}}, D(2026, 12, 29): {"pt": {"YR-27": 111.35, "M Jan-27": 1.0}, "es": {"YR-27": 110.35}, "sol": {"YR-27": 34.49}}}
         omie = {D(2026, 12, 30): (161.123456, 24)}
         partes = OP.para_textos(sessoes, omie, "2026-12-29 19:00")
         confere("um ficheiro por ano e a base", sorted(partes), ["2025", "2026", "base"])
@@ -224,7 +248,7 @@ def grupo_corrida() -> None:
         volta = OP.de_textos(OP.ler_cifrado(chave, raiz))
         confere("ida e volta das sessões", volta[0], sessoes)
         confere("ida e volta do OMIE", volta[1], {D(2026, 12, 30): (161.1235, 24)})
-        sessoes[D(2026, 12, 30)] = {"pt": {"YR-27": 112.0}, "es": {"YR-27": 111.0}}
+        sessoes[D(2026, 12, 30)] = {"pt": {"YR-27": 112.0}, "es": {"YR-27": 111.0}, "sol": {}}
         confere("só muda o ano corrente e a base", OP.escrever(OP.para_textos(sessoes, omie, "x"), chave, sal, raiz), ["2026.bin", "base.bin"])
         em_claro = b"".join(p.read_bytes() for p in (raiz / "pub").glob("*"))
         confere("nada em claro", b"YR-27" in em_claro or b"111.35" in em_claro, False)
@@ -242,7 +266,8 @@ def T(texto: str) -> pd.Timestamp:
 
 
 def exemplo() -> tuple[dict, dict]:
-    """Sessões de todos os dias úteis de 01/09 a 29/12/2026. Portugal sobe 1 €/MWh por sessão; Espanha está 2 abaixo."""
+    """Sessões de todos os dias úteis de 01/09 a 29/12/2026. Portugal sobe 1 €/MWh por sessão; Espanha está 2 abaixo;
+    o solar vale metade de Espanha, e só há anos a partir de 01/12."""
     sessoes = {}
     dias = [d for d in TP.dias_entre(D(2026, 9, 1), D(2026, 12, 29)) if d.weekday() < 5]
     for i, d in enumerate(dias):
@@ -255,7 +280,8 @@ def exemplo() -> tuple[dict, dict]:
             pt["M Feb-27"] = 200.0
         if d == dias[-1]:
             pt["M Mar-27"] = 210.0
-        sessoes[d] = {"pt": pt, "es": {c: v - 2 for c, v in pt.items()}}
+        es = {c: v - 2 for c, v in pt.items()}
+        sessoes[d] = {"pt": pt, "es": es, "sol": {c: v / 2 for c, v in es.items() if c[0] != "Y" or d >= D(2026, 12, 1)}}
     omie = {d: (120.0 if d.month == 12 else 60.0, OP.horas_do_dia(d)) for d in TP.dias_entre(D(2026, 9, 1), D(2026, 12, 31))}
     return sessoes, omie
 
@@ -327,6 +353,13 @@ def grupo_contas() -> None:
     confere("num mês (29/11 é domingo: vale 27/11)", t.at["M Jan-27", "mes"], float(85 - sorted(sessoes).index(D(2026, 11, 27))))
     confere("contrato novo: sem variação nem média", (pd.isna(t.at["M Mar-27", "var"]), pd.isna(t.at["M Mar-27", "media"])), (True, True))
 
+    t = OD.quadro(q, "sol", hoje).set_index("contrato")
+    confere("solar: os mesmos contratos, com os preços dele", (len(t), t.at["M Jan-27", "valor"], t.at["M Jan-27", "var"], t.at["M Jan-27", "media"]), (9, 91.5, 0.5, 70.25))
+    confere("solar: só contam as sessões em que o houve", t.at["YR-27", "sessoes"], 21)
+    antigo = {k: "\n".join(l.rsplit(",", 1)[0] for l in v.splitlines()) if k.startswith("sessoes") else v
+              for f in OP.para_textos(sessoes, omie, "x").values() for k, v in f.items()}
+    confere("um ficheiro de antes dos solares lê-se na mesma", (len(OD.quadro(OD.quadros(antigo), "es", hoje)), len(OD.quadro(OD.quadros(antigo), "sol", hoje))), (9, 0))
+
     confere("em negociação", list(OD.disponiveis(q, "A", "Em negociação", hoje).index), ["YR-27", "YR-28"])
     confere("terminados", list(OD.disponiveis(q, "M", "Terminados", hoje).index), ["M Dec-26"])
 
@@ -392,6 +425,9 @@ def grupo_aba() -> None:
         htmls = " ".join(str(h.proto.body) for h in app.get("html"))
         confere("cartões e as duas tabelas", (htmls.count('class="omip-cartao '), htmls.count("<tbody>")), (4, 2))
         confere("o valor do mensal", "185,00" in htmls, True)
+        esq, dir_ = htmls.split("<h5>")[1:]
+        confere("solar à esquerda, baseload de Espanha à direita", (esq[:14], dir_[:17]), ("Espanha, solar", "Espanha, baseload"))
+        confere("cada uma com os seus preços", (">91,50<" in esq, ">183,00<" in dir_, esq.count('class="tipo"'), dir_.count('class="tipo"')), (True, True, 3, 3))
         graficos = len(app.get("plotly_chart"))
         confere("três gráficos", graficos, 3)
 
@@ -418,6 +454,9 @@ def grupo_aba() -> None:
         confere("sem dados, di-lo", ([i.value for i in vazio.info], len(vazio.exception)), (["Ainda não há cotações do OMIP neste servidor."], 0))
 
     import omip_tab as OT
+    ultima = max(sessoes)
+    q = _quadros(sessoes | {ultima: sessoes[ultima] | {"sol": {}}}, omie)
+    confere("uma sessão sem solares di-lo, e não rebenta", "não trouxe estes preços" in OT._tabela(q, "sol", T("2026-12-30")), True)
     t = pd.DataFrame({"periodo": ["a", "b", "c", "d"], "final": [80.0, 120.0, 100.0, 300.0], "real": [100.0] * 4, "desvio": [-20.0, 20.0, 0.0, 200.0],
                       "desvio_pct": [-20.0, 20.0, 0.0, 200.0], "medio": [5.0, -5.0, 0.0, 0.0], "sessoes": [1000] * 4})
     est = OT._colorir(t)

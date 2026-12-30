@@ -93,7 +93,7 @@ Code: `scripts/compra_tab.py`. Test: `python scripts/teste_compra.py` (must prin
 
 ## OMIP (fourth tab)
 
-The electricity futures of Portugal and Spain (base load; monthly, quarterly and yearly contracts): what each delivery period costs
+The electricity futures of Portugal and Spain (base load, and solar for Spain; monthly, quarterly and yearly contracts): what each delivery period costs
 today, how those prices moved, and whether the market got it right. Same team password as the other tabs. Not to be confused with *Previsão OMIP*, the price
 forecast below, which is switched off.
 
@@ -103,7 +103,7 @@ forecast below, which is switched off.
 | Curva forward | Every day of the next 12 months at the price of the shortest contract that covers it (month, quarter, year), or one point per contract of one type; Portugal and Spain, and against the session of a week, a month or three months ago |
 | Evolução | How the 12-month index or up to six contracts moved, open or already delivered, since 2018 |
 | Expectativa e realizado | For every month, quarter and year already closed: the last quote before delivery, the average quote and the actual OMIE average in Portugal, with the errors |
-| Todos os contratos | Settlement price, change on the previous session, 12-month average / minimum / maximum and trend of every contract, per country |
+| Todos os contratos | Settlement price, change on the previous session, 12-month average / minimum / maximum and trend of every Spanish contract: solar on the left, base load on the right |
 | Perceber os futuros | What each thing means and where it comes from |
 
 Colours have one meaning in the whole tab: green is cheaper and red is dearer for whoever buys energy. In the expectation table, green means the
@@ -122,6 +122,7 @@ republishing them, and this repository is public: that is why the data is encryp
 - Prices are read from the last two columns with decimals, and each quote must equal the previous session's plus the change
   printed in the bulletin. A bulletin that fails that check, repeats the previous day's prices (OMIP did that a few times until
   2021) or cannot be read is left out, with a message, and tried again on every run for 45 days; the other sessions are kept.
+- The solar futures (FTS, Spain only) are read and checked on their own: if they fail, the session is kept without them, with a warning.
 - The tab warns when the last session is more than five days old.
 - On the server: `systemctl list-timers omip-publico.timer`, `journalctl -u omip-publico.service -n 20`.
 

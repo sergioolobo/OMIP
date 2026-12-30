@@ -2,7 +2,7 @@
 omip_tab.py — a aba «OMIP»: os futuros de eletricidade de Portugal e de Espanha
 ==============================================================================
 Quanto custa hoje a eletricidade a entregar nos próximos meses, trimestres e anos; como esses
-preços mudaram; e se o mercado acertou no que o OMIE veio a dar.
+preços mudaram; se o mercado acertou no que o OMIE veio a dar; e, em Espanha, o solar ao lado da carga base.
 
 Chama-a o 07_dashboard.py. As contas estão no omip_dados.py; os dados chegam todos os dias às 19:00 (omip_publico.py), cifrados
 com a palavra-passe da equipa. Cada secção é um fragmento: mudar um filtro só refaz essa secção, e não o dashboard todo.
@@ -31,6 +31,7 @@ CHEIO = 50                                          # % de desvio a partir da qu
 LINHAS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#6250d6", "#e34948"]     # a ordem é fixa: as vizinhas distinguem-se
 FAIXAS = ["rgba(232,97,26,.07)", "rgba(120,120,120,.05)"]
 CONTRATOS_MAX = 36
+QUADROS = {"sol": "Espanha, solar", "es": "Espanha, baseload"}
 PARADO = 5                                          # dias sem uma sessão nova: o normal são três, e cinco na Páscoa
 _PERIODOS = {"1 mês": 1, "3 meses": 3, "6 meses": 6, "12 meses": 12, "Tudo": None}
 _INDICE = "Índice 12 meses"
@@ -74,8 +75,11 @@ FAQ = [
      "negoceia-se hoje a energia a entregar daqui a meses ou anos."),
     ("O que é um futuro de eletricidade?", "Um compromisso de comprar ou vender energia num período futuro a um preço fixado agora. Na prática serve para fixar um "
      "custo: se o OMIE ficar mais caro do que o preço do contrato, quem comprou o futuro recebe a diferença; se ficar mais barato, paga-a."),
-    ("O que quer dizer carga base?", "A mesma potência em todas as horas do período, de dia e de noite, dias úteis e fins de semana. Todos os preços desta página são de carga "
-     "base. Um cliente com outro perfil paga mais ou menos do que isto, conforme as horas em que consome."),
+    ("O que quer dizer carga base?", "A mesma potência em todas as horas do período, de dia e de noite, dias úteis e fins de semana (em inglês, baseload). Todos os preços desta "
+     "página são de carga base, menos os da tabela solar. Um cliente com outro perfil paga mais ou menos do que isto, conforme as horas em que consome."),
+    ("O que são os contratos solares?", "São futuros sobre a energia que uma central solar de 1 MW entregaria em Espanha: muita ao meio do dia e no verão, nenhuma à noite. O preço é a média do "
+     "mercado nessas horas, pesada pela produção esperada em cada uma. Com muita energia solar no mercado fica abaixo do da carga base, porque é quando há mais sol que a energia vale "
+     "menos, e a distância entre os dois diz quanto o mercado espera que o sol desvalorize essas horas. O OMIP só os tem para Espanha."),
     ("Como se leem os nomes dos contratos?", "M é um mês (M Jan-27), Q um trimestre (Q1-27) e YR um ano (YR-27). "
      "O número no fim é o ano da entrega."),
     ("De onde vem o preço, se nesse dia ninguém negociou?", "É o preço de fecho que o OMIP publica no fim de cada sessão para todos os contratos abertos, com ou sem negócios. "
@@ -91,7 +95,7 @@ FAQ = [
      "no mercado diário, e a célula está a vermelho. Negativo, a verde, é o contrário: fixar compensou. Quanto maior o desvio, mais carregada a cor."),
     ("Porque é que Portugal e Espanha têm preços diferentes?", "São dois contratos, um para cada zona. O OMIE dá quase sempre o mesmo preço às duas, e só as separa quando a "
      "ligação entre os países não chega para a energia que quer passar. A diferença entre os futuros é o que o mercado espera dessas horas."),
-    ("Porque é que faltam contratos?", "Os diários, os semanais, os de fim de semana, os de longo prazo do tipo PPA, os de ponta e os de perfil solar também existem no OMIP, mas não "
+    ("Porque é que faltam contratos?", "Os diários, os semanais, os de fim de semana, os de longo prazo do tipo PPA e os de ponta também existem no OMIP, mas não "
      "entram aqui. O mês, o trimestre e o ano que já começaram também não aparecem: o OMIP deixa de os cotar quando a entrega começa."),
     ("Quando é que isto se atualiza?", "Todos os dias às 19:00. O OMIP publica o boletim quase sempre entre as 18:00 e as 19:00; se se atrasar, a página volta a tentar de meia em "
      "meia hora. Aos fins de semana e nos feriados do OMIP não há sessão."),
@@ -474,6 +478,8 @@ def _faixa(l) -> str:
 
 def _tabela(q: dict, zona: str, hoje: pd.Timestamp) -> str:
     t = OD.quadro(q, zona, hoje)
+    if t.empty:
+        return '<p class="omip-regra">O boletim desta sessão não trouxe estes preços, ou não se conseguiram ler.</p>'
     linhas = []
     for tipo, titulo in OD.TIPOS.items():
         g = t[t["tipo"] == tipo]
@@ -511,8 +517,9 @@ def _ou(v: float) -> str:
 
 def _tabelas(q: dict, hoje: pd.Timestamp) -> None:
     st.subheader(f"Todos os contratos na sessão de {q['sessoes'][-1]:%d/%m/%Y}")
-    st.html(_ESTILO + '<div class="omip-duas">' + "".join(f"<div><h5>{nome}</h5>{_tabela(q, z, hoje)}</div>" for z, nome in OD.ZONAS.items()) + "</div>")
-    st.caption("Preço de fecho em €/MWh, carga base. Variação face à sessão anterior: verde desceu, vermelho subiu. Na barra dos 12 meses, o ponto é o preço de hoje entre o "
+    st.html(_ESTILO + '<div class="omip-duas">' + "".join(f"<div><h5>{nome}</h5>{_tabela(q, z, hoje)}</div>" for z, nome in QUADROS.items()) + "</div>")
+    st.caption("Preço de fecho em €/MWh. Solar: a energia entregue nas horas e nas quantidades de uma central solar; o OMIP só o cota para Espanha. Baseload: a mesma potência "
+               "em todas as horas. Variação face à sessão anterior: verde desceu, vermelho subiu. Na barra dos 12 meses, o ponto é o preço de hoje entre o "
                "mínimo e o máximo e o traço é a média: verde está abaixo da média, vermelho acima. Passa o rato por cima dos números para ver mais.")
 
 
@@ -525,7 +532,7 @@ def _explicacoes(q: dict) -> None:
         meta = q["meta"]
         omie = q["omie"].index[-1] if len(q["omie"]) else None
         st.markdown("\n".join([
-            f"- **Cotações:** o preço de fecho dos futuros de carga base de Portugal (FPB) e de Espanha (FTB) no boletim de mercado diário do OMIP, de "
+            f"- **Cotações:** o preço de fecho dos futuros de carga base de Portugal (FPB) e de Espanha (FTB) e dos solares de Espanha (FTS) no boletim de mercado diário do OMIP, de "
             f"{pd.Timestamp(meta['desde']):%d/%m/%Y} a {pd.Timestamp(meta['sessao']):%d/%m/%Y}: {n(meta['sessoes'])} sessões.",
             f"- **OMIE realizado:** o preço do mercado diário em Portugal, dos ficheiros públicos do OMIE" + (f", até {omie:%d/%m/%Y}." if omie is not None else "."),
             f"- **Última atualização:** {pd.Timestamp(meta['gerado']):%d/%m/%Y às %H:%M}, por um servidor da empresa. Não depende de nenhum computador do escritório.",

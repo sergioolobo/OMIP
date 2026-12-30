@@ -5,8 +5,9 @@ Corre num servidor da empresa sempre ligado (scripts/servidor_publico, omip-publ
 escritório:
 
   1. descarrega o boletim de mercado de cada sessão que falte (https://www.omip.pt/en/downloads, «Market Bulletins») e
-     lê o preço de fecho («Settlement Price») dos futuros de carga base de Espanha (FTB) e de Portugal (FPB): os meses, os
-     trimestres e os anos (os diários e os semanais não se guardam);
+     lê o preço de fecho («Settlement Price») dos futuros de carga base de Espanha (FTB) e de Portugal (FPB) e dos solares de
+     Espanha (FTS): os meses, os trimestres e os anos (os diários e os semanais não se guardam). Os solares lêem-se e
+     conferem-se à parte: se vierem estragados, a sessão entra sem eles, com aviso;
   2. descarrega do OMIE os preços do mercado diário em Portugal e guarda a média de cada dia;
   3. escreve tudo cifrado em omip/pub, com a palavra-passe do dashboard: um ficheiro por ano de sessões, para só mudar o do
      ano corrente, e a base (médias do OMIE e datas). Os boletins são públicos, mas o aviso legal do OMIP não deixa
@@ -51,7 +52,9 @@ from trading_publico import Erro
 RAIZ = Path(__file__).resolve().parent.parent / "omip"
 PRIMEIRA = dt.date(2018, 1, 2)          # o boletim mais antigo no site do OMIP
 FAMILIAS = {"FTB": "es", "FPB": "pt"}   # MIBEL SPEL e PTEL, carga base
-COL_SESSOES = ("sessao", "contrato", "pt", "es")
+SOLAR = {"FTS": "sol"}                  # MIBEL SPEL Solar: só há para Espanha
+NOMES = {"pt": "de Portugal", "es": "de Espanha", "sol": "solares"}
+COL_SESSOES = ("sessao", "contrato", *NOMES)
 COL_OMIE = ("dia", "media", "horas")
 DIAS_ATRAS = 45                         # dias em que uma sessão ou um preço em falta ainda se procura
 HORA_DE_ESCREVER_SO_OMIE = 21
@@ -133,21 +136,21 @@ def _nome(linha: list[dict]) -> str:
     return linha[1]["text"] if linha[1]["text"] not in ("D", "M") else f"{linha[1]['text']} {linha[2]['text']}"
 
 
-def ler_paginas(paginas, dia: dt.date) -> dict[str, dict[str, tuple[float, float | None]]]:
+def ler_paginas(paginas, dia: dt.date, familias: dict = FAMILIAS) -> dict[str, dict[str, tuple[float, float | None]]]:
     """As palavras de cada página -> {'pt': {contrato: (preço, variação)}, 'es': {…}}. Erro se não se perceber."""
-    saida: dict = {"pt": {}, "es": {}}
+    saida: dict = {z: {} for z in familias.values()}
     vista, do_dia = False, False
     for palavras in paginas:
         linhas = []
         for l in _linhas(palavras):
-            if l[0]["text"] in FAMILIAS and len(l) > 3:
+            if l[0]["text"] in familias and len(l) > 3:
                 # até 2021 a metade direita da linha era a dos swaps, com o nome do contrato outra vez
                 fim = next((i for i, p in enumerate(l) if i and re.fullmatch(r"[FS][A-Z]B", p["text"])), len(l))
                 linhas.append(l[:fim])
         do_dia = do_dia or any(p["text"] == f"{dia:%Y/%m/%d}" for p in palavras)
         colunas = _colunas(linhas)
         for l in linhas:
-            nome, familia = _nome(l), FAMILIAS[l[0]["text"]]
+            nome, familia = _nome(l), familias[l[0]["text"]]
             if not _CONTRATO.match(nome):               # fins de semana (WE) e PPA: a aba não os usa
                 if not nome.startswith(("WE", "PPA")):
                     raise Erro(f"boletim de {dia}: contrato desconhecido «{nome}»")
@@ -169,7 +172,7 @@ def ler_paginas(paginas, dia: dt.date) -> dict[str, dict[str, tuple[float, float
         raise Erro(f"o boletim que veio não é o de {dia}")
     for z, c in saida.items():
         if len(c) < CONTRATOS_MINIMO:
-            raise Erro(f"boletim de {dia}: só li {len(c)} contratos de {'Portugal' if z == 'pt' else 'Espanha'}")
+            raise Erro(f"boletim de {dia}: só li {len(c)} contratos {NOMES[z]}")
     return saida
 
 
@@ -179,11 +182,30 @@ def nome_do_dia(dia: dt.date) -> str:
             f"{('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')[dia.month - 1]}-{dia:%y}")
 
 
-def ler_boletim(pdf: bytes, dia: dt.date) -> dict:
+def ler_boletim(pdf: bytes, dia: dt.date, mostrar=print) -> dict:
+    """{'pt': …, 'es': …, 'sol': …}; 'sol' vazio, com aviso, se a tabela dos solares não se ler."""
     import pdfplumber
 
+    vistas: list = []
     with pdfplumber.open(io.BytesIO(pdf)) as p:
-        return ler_paginas((_soltar(pg) for pg in p.pages[:12]), dia)
+        por_ler = iter(p.pages[:12])
+
+        def paginas():                                  # as já lidas não se leem outra vez
+            yield from list(vistas)
+            for pg in por_ler:
+                vistas.append(_soltar(pg))
+                yield vistas[-1]
+
+        return ler_paginas(paginas(), dia) | com_solar(lambda: ler_paginas(paginas(), dia, SOLAR), mostrar)
+
+
+def com_solar(tentar, mostrar=print) -> dict:
+    """Os solares, ou nenhum: um erro deles não pode deixar de fora as cotações de carga base."""
+    try:
+        return tentar()
+    except Erro as e:
+        mostrar(f"::warning::{e}. Os preços solares desta sessão ficam de fora.")
+        return {"sol": {}}
 
 
 def _soltar(pagina) -> list[dict]:
@@ -287,7 +309,7 @@ def medias_omie(dias, mostrar=print, pedir=_pedir) -> dict[dt.date, tuple[float,
 
 
 # ---------------------------------------------------------------------------
-# O conjunto: {sessão: {'pt': {contrato: preço}, 'es': {…}}} e {dia: (média, horas)}
+# O conjunto: {sessão: {'pt': {contrato: preço}, 'es': {…}, 'sol': {…}}} e {dia: (média, horas)}
 # ---------------------------------------------------------------------------
 def _ordem(contrato: str) -> tuple:
     return "MQY".index(contrato[0]), contrato
@@ -298,8 +320,8 @@ def para_textos(sessoes: dict, omie: dict, agora: str) -> dict[str, dict[str, st
     anos = collections.defaultdict(list)
     for dia in sorted(sessoes):
         s = sessoes[dia]
-        for c in sorted(set(s["pt"]) | set(s["es"]), key=_ordem):
-            anos[dia.year].append((dia.isoformat(), c, s["pt"].get(c), s["es"].get(c)))
+        for c in sorted({c for z in NOMES for c in s.get(z, {})}, key=_ordem):
+            anos[dia.year].append((dia.isoformat(), c, *(s.get(z, {}).get(c) for z in NOMES)))
     saida = {str(a): {f"sessoes_{a}.csv": TP._csv(COL_SESSOES, linhas)} for a, linhas in anos.items()}
     meta = {"gerado": agora, "sessao": max(sessoes).isoformat(), "desde": min(sessoes).isoformat(), "sessoes": len(sessoes),
             "omie_ate": max(omie).isoformat() if omie else ""}
@@ -313,9 +335,9 @@ def de_textos(textos: dict[str, str]) -> tuple[dict, dict]:
     for nome, texto in textos.items():
         if nome.startswith("sessoes_"):
             for l in csv.DictReader(io.StringIO(texto)):
-                s = sessoes.setdefault(dt.date.fromisoformat(l["sessao"]), {"pt": {}, "es": {}})
-                for z in ("pt", "es"):
-                    if l[z]:
+                s = sessoes.setdefault(dt.date.fromisoformat(l["sessao"]), {z: {} for z in NOMES})
+                for z in NOMES:
+                    if l.get(z):
                         s[z][l["contrato"]] = float(l[z])
     omie = {dt.date.fromisoformat(l["dia"]): (float(l["media"]), int(l["horas"]))
             for l in csv.DictReader(io.StringIO(textos.get("omie.csv", "")))}
@@ -375,7 +397,7 @@ def repetido(lido: dict, anterior: dict) -> bool:
     """O OMIP já publicou boletins com os preços da véspera (13/03/2019, 06/07/2021): iguais aos anteriores, com variações que
     dizem que mudaram. Basta uma das zonas."""
     for z in lido:
-        mexeram = [(p, anterior[z][c]) for c, p, v in _longos(lido, z) if c in anterior[z] and abs(v) > VARIACAO_TOLERANCIA]
+        mexeram = [(p, anterior[z][c]) for c, p, v in _longos(lido, z) if c in anterior.get(z, {}) and abs(v) > VARIACAO_TOLERANCIA]
         if len(mexeram) >= 5 and sum(abs(p - a) <= VARIACAO_TOLERANCIA for p, a in mexeram) > len(mexeram) / 2:
             return True
     return False
@@ -386,35 +408,48 @@ def salto(lido: dict, anterior: dict) -> float:
     vezes = []
     for z in lido:
         for c, p, v in _longos(lido, z):
-            a = anterior[z].get(c)
+            a = anterior.get(z, {}).get(c)
             if a and a > 0:
                 vezes.append(max((p - v) / a, a / (p - v)) if p - v > 0 else math.inf)
     return statistics.median(vezes) if vezes else 1.0
 
 
 def juntar_sessao(sessoes: dict, dia: dt.date, lido: dict, mostrar=print) -> None:
-    """Confere a sessão com a anterior e junta-a. Erro se as variações não baterem: é a coluna errada, ou um boletim estragado.
-    Quando falta uma sessão pelo meio (o OMIP não publicou alguns boletins, e outros vieram repetidos) a conta não se pode
-    fazer: vale a coerência com a última que há."""
+    """Confere a sessão com a anterior e junta-a: Erro se a carga base não bater; os solares, se não baterem, ficam de fora."""
+    base = {z: lido[z] for z in FAMILIAS.values()}
+    _conferir(sessoes, dia, base, mostrar)
+
+    def solar() -> dict:
+        _conferir(sessoes, dia, {"sol": lido["sol"]}, mostrar)
+        return {"sol": lido["sol"]}
+    sessoes[dia] = {z: {c: p for c, (p, _) in v.items() if _FICAM.match(c)}
+                    for z, v in (base | (com_solar(solar, mostrar) if lido.get("sol") else {"sol": {}})).items()}
+
+
+def _conferir(sessoes: dict, dia: dt.date, lido: dict, mostrar=print) -> None:
+    """Erro se as variações não baterem: é a coluna errada, ou um boletim estragado. Quando falta uma sessão pelo meio (o OMIP
+    não publicou alguns boletins, e outros vieram repetidos) a conta não se pode fazer: vale a coerência com a última que há."""
+    antes = [d for d in sessoes if d < dia and any(sessoes[d].get(z) for z in lido)]
+    contados, erradas = conferir_variacao(lido, sessoes[max(antes)]) if antes else (0, [])
+    if contados >= CONTRATOS_MINIMO / 2 and len(erradas) <= VARIACAO_ERRADAS_MAX * contados:
+        if erradas:
+            mostrar(f"  {dia}: variação diferente em {', '.join(erradas)}")
+        return                                          # as contas batem com a véspera: as colunas são as certas
     parte = [abs(v) / p for z in lido for _, p, v in _longos(lido, z) if p > 0]
     if parte and statistics.median(parte) > VARIACAO_NORMAL:
         raise Erro(f"boletim de {dia}: as variações são grandes de mais para os preços. A coluna está errada: o formato mudou?")
-    antes = [d for d in sessoes if d < dia]
-    if antes:
+    if len(erradas) > VARIACAO_ERRADAS_MAX * contados:
         ultima = max(antes)
-        contados, erradas = conferir_variacao(lido, sessoes[ultima])
-        if contados and len(erradas) > VARIACAO_ERRADAS_MAX * contados:
-            if repetido(lido, sessoes[ultima]):
-                raise Erro(f"boletim de {dia}: traz outra vez os preços de {ultima}")
-            falta = [d for d in TP.dias_entre(ultima, dia)[1:-1] if d.weekday() < 5]
-            vezes = salto(lido, sessoes[ultima])
-            if not falta or vezes > SALTO_MAX:
-                raise Erro(f"boletim de {dia}: em {len(erradas)} de {contados} contratos a variação não é a diferença para a sessão de "
-                           f"{ultima} (por exemplo {', '.join(erradas[:3])}). O formato mudou, ou um dos boletins está errado.")
-            mostrar(f"  {dia}: falta a sessão anterior (a última é a de {ultima}); os preços são coerentes com ela ({vezes:.2f}×)")
-        elif erradas:
-            mostrar(f"  {dia}: variação diferente em {', '.join(erradas)}")
-    sessoes[dia] = {z: {c: p for c, (p, _) in v.items() if _FICAM.match(c)} for z, v in lido.items()}
+        if repetido(lido, sessoes[ultima]):
+            raise Erro(f"boletim de {dia}: traz outra vez os preços de {ultima}")
+        falta = [d for d in TP.dias_entre(ultima, dia)[1:-1] if d.weekday() < 5]
+        vezes = salto(lido, sessoes[ultima])
+        if not falta or vezes > SALTO_MAX:
+            raise Erro(f"boletim de {dia}: em {len(erradas)} de {contados} contratos a variação não é a diferença para a sessão de "
+                       f"{ultima} (por exemplo {', '.join(erradas[:3])}). O formato mudou, ou um dos boletins está errado.")
+        mostrar(f"  {dia}: falta a sessão anterior (a última é a de {ultima}); os preços são coerentes com ela ({vezes:.2f}×)")
+    elif erradas:
+        mostrar(f"  {dia}: variação diferente em {', '.join(erradas)}")
 
 
 def em_falta(tenho, hoje: dt.date, amanha: bool = False) -> list[dt.date]:
@@ -532,7 +567,7 @@ def principal(argv=None) -> int:
                 pdf = boletim(d) if d.weekday() < 5 else None
                 if pdf:
                     lido = ler_boletim(pdf, d)
-                    print(f"Boletim de {d}: {len(lido['pt'])} contratos de Portugal e {len(lido['es'])} de Espanha.")
+                    print(f"Boletim de {d}: contratos " + ", ".join(f"{len(lido[z])} {nome}" for z, nome in NOMES.items()) + ".")
                     return 0
             raise Erro("nenhum boletim nos últimos dez dias")
         if a.historico:
