@@ -343,7 +343,16 @@ def grupo_contas() -> None:
     confere("um dia em falta a meio também não", len(OD.expectativa(_quadros(sessoes, sem_um), "M")), 0)
     b = OD.balanco(pd.DataFrame({"desvio": [10.0, -4.0, -3.0]}))
     confere("balanço", (b["medio"], round(b["absoluto"], 6), b["abaixo"], b["acima"]), (1.0, round(17 / 3, 6), 2, 1))
-    confere("a frase", "abaixo do que veio a acontecer" in OD.frase(OD.expectativa(q, "M").iloc[0]), True)
+    confere("a frase", "€/MWh abaixo**] do que veio a acontecer" in OD.frase(OD.expectativa(q, "M").iloc[0]), True)
+    confere("a frase, com a cor", OD.frase(OD.expectativa(q, "M").iloc[0]).count(":green["), 2)
+    confere("mais caro a vermelho, igual sem cor", (OD.colorido(1, "x"), OD.colorido(0.001, "x")), (":red[**x**]", "**x**"))
+
+    # as áreas do gráfico: 90, 110, 100 contra 100; a travessia fica a meio do 1.º dia
+    s = pd.Series([90.0, 110.0, 100.0], index=[T("2026-12-01"), T("2026-12-02"), T("2026-12-03")])
+    baixo, cima = OD.areas(s, 100.0)
+    confere("áreas: o ponto da travessia", str(baixo.index[1]), "2026-12-01 12:00:00")
+    confere("áreas: por baixo e por cima", (list(baixo), list(cima)), ([90.0, 100.0, 100.0, 100.0], [100.0, 100.0, 110.0, 100.0]))
+    confere("áreas: sempre abaixo, nada por cima", [list(x) for x in OD.areas(s - 50, 100.0)], [[40.0, 60.0, 50.0], [100.0] * 3])
 
 
 # ---------------------------------------------------------------------------
@@ -400,8 +409,30 @@ def grupo_aba() -> None:
         escolhe("omip_ac_tipo", "Trimestrais", "Anuais", "Mensais")
         confere("sem avisos de atraso", [w.value for w in app.warning], [])
 
+        escolhe("omip_comparar", "1 mês")
+        confere("a comparação diz se está mais caro, com a cor", any("Face a " in m.value and ":red[" in m.value for m in app.markdown), True)
+        escolhe("omip_vista", "Mensais")
+        confere("e por contrato", any("Face a " in m.value and ":red[**1 contrato mais caro**]" in m.value for m in app.markdown), True)
+
         vazio = AppTest.from_string(_PAGINA.format(pasta=str(Path(__file__).resolve().parent), raiz=str(raiz / "nada")), default_timeout=60).run()
         confere("sem dados, di-lo", ([i.value for i in vazio.info], len(vazio.exception)), (["Ainda não há cotações do OMIP neste servidor."], 0))
+
+    import omip_tab as OT
+    t = pd.DataFrame({"periodo": ["a", "b", "c", "d"], "final": [80.0, 120.0, 100.0, 300.0], "real": [100.0] * 4, "desvio": [-20.0, 20.0, 0.0, 200.0],
+                      "desvio_pct": [-20.0, 20.0, 0.0, 200.0], "medio": [5.0, -5.0, 0.0, 0.0], "sessoes": [1000] * 4})
+    est = OT._colorir(t)
+    est._compute()
+    cor = {(l, est.columns[c]): dict(v).get("background-color", "") for (l, c), v in est.ctx.items()}
+    verde = lambda c: bool(c) and int(c[3:5], 16) > int(c[1:3], 16)
+    vermelho = lambda c: bool(c) and int(c[1:3], 16) > int(c[3:5], 16)
+    confere("abaixo do OMIE é verde, na cotação e no desvio", [verde(cor[0, k]) for k in ("final", "desvio", "desvio_pct")], [True] * 3)
+    confere("acima é vermelho", [vermelho(cor[1, k]) for k in ("final", "desvio", "desvio_pct")], [True] * 3)
+    confere("igual não tem cor", [cor.get((2, k), "") for k in ("final", "desvio", "medio")], [""] * 3)
+    confere("o desvio médio tem a cor dele", (vermelho(cor[0, "medio"]), verde(cor[1, "medio"])), (True, True))
+    confere("o OMIE e as sessões não têm cor", [cor.get((0, k), "") for k in ("periodo", "real", "sessoes")], [""] * 3)
+    confere("maior desvio, cor mais carregada, até ao limite", (cor[3, "final"] < cor[1, "final"], OT._fundo(200) == OT._fundo(OT.CHEIO)), (True, True))
+    mostra = [[est._display_funcs[l, c](t[est.columns[c]][l]) for c in range(1, 7)] for l in (0,)]
+    confere("números à portuguesa", mostra, [["80,00", "100,00", "−20,00", "−20,0 %", "+5,00", "1\u202f000"]])
 
 
 GRUPOS = {"boletim": grupo_boletim, "corrida": grupo_corrida, "contas": grupo_contas, "aba": grupo_aba}

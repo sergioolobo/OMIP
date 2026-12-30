@@ -32,6 +32,7 @@ from trading_dados import n
 
 RAIZ = Path(__file__).resolve().parent.parent / "omip"
 UM_DIA = pd.Timedelta(days=1)
+IGUAL = 0.004                                       # €/MWh: abaixo disto, à segunda casa, é o mesmo preço
 TIPOS = {"M": "Mensais", "T": "Trimestrais", "A": "Anuais"}      # do mais curto ao mais longo
 UM = {"M": "mensal", "T": "trimestral", "A": "anual"}
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
@@ -314,9 +315,28 @@ def balanco(t: pd.DataFrame) -> dict:
             "acima": int((t["desvio"] > 0).sum())}
 
 
+def colorido(muda: float, texto: str) -> str:
+    """O texto a verde se for mais barato e a vermelho se for mais caro, para quem compra energia (as cores do Streamlit)."""
+    return f":{'red' if muda > 0 else 'green'}[**{texto}**]" if abs(muda) > IGUAL else f"**{texto}**"
+
+
+def lado(muda: float) -> str:
+    return "acima" if muda > 0 else "abaixo"
+
+
+def areas(s: pd.Series, nivel: float) -> tuple[pd.Series, pd.Series]:
+    """A linha cortada pelo nível: (o que fica por baixo, o que fica por cima). Onde a linha atravessa o nível entra o ponto exato,
+    senão as duas áreas de um gráfico sobrepunham-se em cada travessia."""
+    s = s.dropna()
+    d, x = s.to_numpy(float) - nivel, s.index
+    novos = {x[k] + (x[k + 1] - x[k]) * (d[k] / (d[k] - d[k + 1])): nivel for k in range(len(d) - 1) if d[k] * d[k + 1] < 0}
+    s = pd.concat([s, pd.Series(novos, dtype=float)]).sort_index() if novos else s
+    return s.clip(upper=nivel), s.clip(lower=nivel)
+
+
 def frase(l: pd.Series) -> str:
-    """O que aconteceu num período, por palavras."""
-    lado = "acima" if l["medio"] > 0 else "abaixo"
+    """O que aconteceu num período, por palavras. A cor diz se fixar o preço teria ficado mais barato (verde) ou mais caro (vermelho)."""
+    media, ultima = (colorido(l[k], f"{n(abs(l[k]), 2)} €/MWh {lado(l[k])}") for k in ("medio", "desvio"))
     return (f"Em {n(l['sessoes'])} {'sessão' if l['sessoes'] == 1 else 'sessões'}, este contrato cotou entre {n(l['minimo'], 2)} e {n(l['maximo'], 2)} €/MWh. O OMIE "
-            f"ficou em **{n(l['real'], 2)} €/MWh**: em média, o mercado esteve {n(abs(l['medio']), 2)} €/MWh {lado} do que veio a acontecer. Na última "
-            f"sessão antes da entrega ({l['ultima']:%d/%m/%Y}) valia **{n(l['final'], 2)} €/MWh**, {n(abs(l['desvio']), 2)} {'acima' if l['desvio'] > 0 else 'abaixo'} do que o OMIE deu.")
+            f"ficou em **{n(l['real'], 2)} €/MWh**: em média, o mercado esteve {media} do que veio a acontecer. Na última "
+            f"sessão antes da entrega ({l['ultima']:%d/%m/%Y}) valia **{n(l['final'], 2)} €/MWh**, {ultima} do que o OMIE deu.")

@@ -106,6 +106,9 @@ forecast below, which is switched off.
 | Todos os contratos | Settlement price, change on the previous session, 12-month average / minimum / maximum and trend of every contract, per country |
 | Perceber os futuros | What each thing means and where it comes from |
 
+Colours have one meaning in the whole tab: green is cheaper and red is dearer for whoever buys energy. In the expectation table, green means the
+future was below what OMIE turned out to be; the bigger the error, the stronger the colour (full strength at 50 %).
+
 Code: `scripts/omip_tab.py` (UI), `scripts/omip_dados.py` (maths, no Streamlit). Test: `python scripts/teste_omip.py` (made-up
 bulletins and hand-made numbers, including the screen; must print `0 falhas`).
 

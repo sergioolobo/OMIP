@@ -23,7 +23,11 @@ import trading_publico as TP
 import trading_tab as TT
 from trading_dados import n
 
-COR = {"pt": "#2a78d6", "es": "#1baf7a", "omie": "#e34948", "sobe": "#0a7a2f", "desce": "#c73231", "texto": "#2D2D2D", "tenue": "#6b6a66"}
+# Verde e vermelho têm um só sentido em toda a aba: mais barato e mais caro, para quem compra energia. Por isso não são de nenhuma zona nem do OMIE.
+COR = {"pt": "#2a78d6", "es": "#eb6834", "omie": "#2D2D2D", "barato": "#0a7a2f", "caro": "#c73231", "tenue": "#6b6a66"}
+AREA = {"barato": "rgba(26,152,80,.20)", "caro": "rgba(215,48,39,.18)"}
+FUNDO = {"barato": (26, 152, 80), "caro": (215, 48, 39)}
+CHEIO = 50                                          # % de desvio a partir da qual a célula já não carrega mais
 LINHAS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#6250d6", "#e34948"]     # a ordem é fixa: as vizinhas distinguem-se
 FAIXAS = ["rgba(232,97,26,.07)", "rgba(120,120,120,.05)"]
 CONTRATOS_MAX = 36
@@ -52,6 +56,11 @@ _ESTILO = """<style>
 .omip-t .v{font-weight:650;color:#2D2D2D}
 .omip-t .min{color:#6b6a66;font-size:.74rem}
 .omip-t img{width:84px;height:22px;vertical-align:middle}
+.omip-regra{margin:0;font-size:.88rem;color:#2D2D2D}
+.omip-regra b{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 5px 0 8px;vertical-align:-1px}
+.omip-faixa{display:block;position:relative;height:4px;margin:4px 4px 3px;border-radius:2px;background:#e4e2dc}
+.omip-faixa i{position:absolute;top:-2px;width:2px;height:8px;margin-left:-1px;background:#8a8983}
+.omip-faixa b{position:absolute;top:-3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;box-shadow:0 0 0 1.5px #fff}
 .omip-dica{position:relative;cursor:help}
 .omip-dica>.balao{display:none;position:absolute;z-index:50;right:0;top:100%;background:#fff;color:#2D2D2D;border:1px solid #c3c2b7;border-radius:6px;
  padding:8px 10px;font-size:.76rem;font-weight:400;line-height:1.45;text-align:left;white-space:normal;width:250px;box-shadow:0 4px 14px rgba(0,0,0,.14)}
@@ -79,7 +88,7 @@ FAQ = [
     ("Os futuros são uma previsão do OMIE?", "Não exatamente. São o preço a que hoje se aceita comprar e vender, e levam também o prémio de quem quer deixar de correr o risco. "
      "A secção «Expectativa e realizado» mostra quanto erraram: mais quanto mais longe está a entrega."),
     ("O que quer dizer um desvio positivo na expectativa?", "Que o futuro esteve mais caro do que o OMIE veio a dar: quem fixou o preço nessa altura pagou mais do que pagaria "
-     "no mercado diário. Negativo é o contrário: fixar compensou."),
+     "no mercado diário, e a célula está a vermelho. Negativo, a verde, é o contrário: fixar compensou. Quanto maior o desvio, mais carregada a cor."),
     ("Porque é que Portugal e Espanha têm preços diferentes?", "São dois contratos, um para cada zona. O OMIE dá quase sempre o mesmo preço às duas, e só as separa quando a "
      "ligação entre os países não chega para a energia que quer passar. A diferença entre os futuros é o que o mercado espera dessas horas."),
     ("Porque é que faltam contratos?", "Os diários, os semanais, os de fim de semana, os de longo prazo do tipo PPA, os de ponta e os de perfil solar também existem no OMIP, mas não "
@@ -152,11 +161,28 @@ def _traco(s: pd.Series, cor: str, largura: int, altura: int) -> str:
 
 def _cor(muda: float) -> str:
     """Para quem compra energia, subir é mau."""
-    return COR["desce"] if muda > 0.004 else COR["sobe"] if muda < -0.004 else COR["tenue"]
+    return COR["caro"] if muda > OD.IGUAL else COR["barato"] if muda < -OD.IGUAL else COR["tenue"]
 
 
 def _seta(muda: float) -> str:
-    return "▲" if muda > 0.004 else "▼" if muda < -0.004 else "="
+    return "▲" if muda > OD.IGUAL else "▼" if muda < -OD.IGUAL else "="
+
+
+def _fundo(pct: float) -> str:
+    """O fundo de uma célula: verde se o desvio é negativo, vermelho se é positivo, mais carregado quanto maior."""
+    if pd.isna(pct) or abs(pct) < 0.05:
+        return ""
+    forca = 0.10 + 0.38 * min(abs(pct) / CHEIO, 1)
+    return "background-color: #" + "".join(f"{round(255 - (255 - c) * forca):02x}" for c in FUNDO["caro" if pct > 0 else "barato"])
+
+
+def _pinta(fig: go.Figure, x, baixo, cima, base, barato: str, caro: str, **kw) -> None:
+    """A área entre a linha e a base: verde onde a linha está por baixo, vermelho onde está por cima. Chama-se antes de desenhar as linhas."""
+    nada = dict(mode="lines", line=dict(width=0), hoverinfo="skip", **kw)
+    for lado, y, nome in (("barato", baixo, barato), ("caro", cima, caro)):
+        if (abs(pd.Series(y).to_numpy(float) - pd.Series(base).to_numpy(float)) > OD.IGUAL).any():
+            fig.add_trace(go.Scatter(x=x, y=base, showlegend=False, **nada))
+            fig.add_trace(go.Scatter(x=x, y=y, name=nome, fill="tonexty", fillcolor=AREA[lado], **nada))
 
 
 def _balao(*linhas: str) -> str:
@@ -203,12 +229,14 @@ def _curva(q: dict, hoje: pd.Timestamp) -> None:
     com = c2.segmented_control("Comparar com há", ["Não comparar", *OD.COMPARAR], default="Não comparar", key="omip_comparar") or "Não comparar"
     antes = OD.sessao_ate(q, sessao - OD.COMPARAR[com]) if com in OD.COMPARAR else None
     if vista == "Contínua (12 meses)":
-        fig, nota = _continua(q, sessao, hoje, antes)
+        fig, nota, mudou = _continua(q, sessao, hoje, antes)
     else:
-        fig, nota = _por_tipo(q, sessao, hoje, antes, vistas[vista])
+        fig, nota, mudou = _por_tipo(q, sessao, hoje, antes, vistas[vista])
     if fig is None:
         st.info(nota)
         return
+    if mudou:
+        st.markdown(f"Face a {antes:%d/%m/%Y}, em Portugal: {mudou}.")
     _so(fig, "omip_curva")
     st.caption(nota + (f" Tracejado: a sessão de {antes:%d/%m/%Y}." if antes is not None else ""))
 
@@ -217,7 +245,7 @@ def _continua(q, sessao, hoje, antes):
     de = OD.inicio_da_curva(sessao, hoje)
     agora = OD.curva(q, sessao, de)
     if agora["pt"].notna().sum() == 0:
-        return None, "A última sessão não tem contratos por entregar."
+        return None, "A última sessão não tem contratos por entregar.", ""
     fig = go.Figure()
 
     def linha(c, z, nome, **kw):
@@ -225,9 +253,18 @@ def _continua(q, sessao, hoje, antes):
                           customdata=[q["contratos"].at[k, "curto"] if k else "" for k in c["contrato"]],
                           hovertemplate="%{y:,.2f} €/MWh (%{customdata})")
 
+    mudou = ""
+    if antes is not None:
+        velha = OD.curva(q, antes, de)
+        a, b = agora["pt"], velha["pt"].where(agora["pt"].notna())
+        a = a.where(b.notna())
+        _pinta(fig, a.index, a.clip(upper=b), a.clip(lower=b), b, "Mais barato agora", "Mais caro agora", line_shape="hv")
+        muda = (a - b).mean()
+        if pd.notna(muda):
+            mudou = "estes 12 meses estão em média " + OD.colorido(muda, f"{n(abs(muda), 2)} €/MWh mais {'caros' if muda > 0 else 'baratos'}")
     fig.add_trace(linha(agora, "es", "Espanha"))
     if antes is not None:
-        fig.add_trace(linha(OD.curva(q, antes, de), "pt", f"Portugal a {antes:%d/%m/%Y}", dash="dot"))
+        fig.add_trace(linha(velha, "pt", f"Portugal a {antes:%d/%m/%Y}", dash="dot"))
     fig.add_trace(linha(agora, "pt", "Portugal"))
     fig = _eixos(fig, 400)
     for k, (a, b, tipo) in enumerate(OD.trocos(agora)):
@@ -235,14 +272,14 @@ def _continua(q, sessao, hoje, antes):
         if (b - a).days >= 20:                          # numa faixa estreita o nome não cabe; está no texto por cima de cada ponto
             fig.add_annotation(x=a + (b - a) / 2, y=1, yref="paper", yanchor="top", text=OD.TIPOS[tipo], showarrow=False, font=dict(size=11, color=COR["tenue"]))
     fig.update_layout(legend_traceorder="reversed")
-    return fig, "Cada dia leva o preço do contrato mais curto que o cobre: o mensal, senão o trimestral, senão o anual."
+    return fig, "Cada dia leva o preço do contrato mais curto que o cobre: o mensal, senão o trimestral, senão o anual.", mudou
 
 
 def _por_tipo(q, sessao, hoje, antes, tipo):
     d = OD.por_entregar(OD.na_sessao(q, sessao), sessao, hoje)
     d = d[d["tipo"] == tipo]
     if d.empty:
-        return None, f"Não há contratos {OD.TIPOS[tipo].lower()} por entregar nesta sessão."
+        return None, f"Não há contratos {OD.TIPOS[tipo].lower()} por entregar nesta sessão.", ""
     nomes = d["curto"]
     fig = go.Figure()
     velha = OD.na_sessao(q, antes).reindex(d.index) if antes is not None else None
@@ -250,9 +287,19 @@ def _por_tipo(q, sessao, hoje, antes, tipo):
         fig.add_trace(TT._linha(nomes, d[z], OD.ZONAS[z], COR[z], "€/MWh", 2, mode="lines+markers"))
         if velha is not None and velha[z].notna().any():
             fig.add_trace(TT._linha(nomes, velha[z], f"{OD.ZONAS[z]} a {antes:%d/%m/%Y}", COR[z], "€/MWh", 2, tracejado="dot"))
+    mudou = ""
+    if velha is not None:
+        muda = (d["pt"] - velha["pt"]).dropna()
+        if len(muda):                                   # por baixo do ponto se desceu e por cima se subiu, para não tapar a linha antiga
+            for c, m in muda.items():
+                fig.add_annotation(x=nomes[c], y=d.at[c, "pt"], text=f"<b>{_seta(m)} {n(abs(m), 2)}</b>", showarrow=False, yshift=20 if m > 0 else -22,
+                                   bgcolor="rgba(255,255,255,.85)", borderpad=1, font=dict(size=12, color=_cor(m)))
+            desceram, subiram = int((muda < -OD.IGUAL).sum()), int((muda > OD.IGUAL).sum())
+            mudou = " e ".join(OD.colorido(lado, f"{k} {'contrato' if k == 1 else 'contratos'} mais {'caro' if lado > 0 else 'barato'}{'' if k == 1 else 's'}")
+                               for lado, k in ((-1, desceram), (1, subiram)) if k) or "nenhum contrato mudou de preço"
     fig = _eixos(fig, 400)
     fig.update_xaxes(type="category", tickformat=None, hoverformat=None)
-    return fig, f"Preço de fecho dos contratos {OD.TIPOS[tipo].lower()} na sessão de {sessao:%d/%m/%Y}, por ordem de entrega."
+    return fig, f"Preço de fecho dos contratos {OD.TIPOS[tipo].lower()} na sessão de {sessao:%d/%m/%Y}, por ordem de entrega.", mudou
 
 
 # ---------------------------------------------------------------------------
@@ -369,7 +416,9 @@ def _acerto(q: dict, assinatura: str) -> None:
 
     s = OD.serie(q, escolhido)["pt"].dropna()
     s = s[s.index < l["inicio"]]
-    fig = go.Figure(TT._linha(s.index, s, "Cotação no OMIP", COR["pt"], "€/MWh", 2, mode="lines" if len(s) > 1 else "markers"))
+    fig, (baixo, cima) = go.Figure(), OD.areas(s, l["real"])
+    _pinta(fig, baixo.index, baixo, cima, [l["real"]] * len(baixo), "Mais barato do que o OMIE", "Mais caro do que o OMIE")
+    fig.add_trace(TT._linha(s.index, s, "Cotação no OMIP", COR["pt"], "€/MWh", 2, mode="lines" if len(s) > 1 else "markers"))
     fig.add_trace(TT._linha([s.index[0], l["fim"]], [l["real"]] * 2, "Média do OMIE no período", COR["omie"], "€/MWh", 2, tracejado="dash"))
     fig = _eixos(fig, 360)
     fig.add_vline(x=l["inicio"], line=dict(color=COR["tenue"], width=1, dash="dot"))
@@ -378,28 +427,51 @@ def _acerto(q: dict, assinatura: str) -> None:
     _so(fig, "omip_acerto")
 
     v = t if quantos == "Todos" else t.head(int(quantos))
-    numero = partial(st.column_config.NumberColumn, format="%.2f")
+    b = OD.balanco(v)
+    st.markdown("Última cotação contra o OMIE: " + " ".join(
+        f":{cor}-background[**{quantas}** {'período' if quantas == 1 else 'períodos'} {texto}]" for cor, quantas, texto in (
+            ("green", b["abaixo"], "em que o futuro ficou mais barato: fixar compensou"), ("red", b["acima"], "em que ficou mais caro: compensou o OMIE")) if quantas))
+    numero = st.column_config.NumberColumn                  # o formato vem do _colorir: o das colunas só sabe escrever com ponto
     tabela = f"omip_ac_tabela_{tipo}_{quantos}"
-    st.dataframe(v, hide_index=True, key=tabela, selection_mode="single-row", on_select=partial(_da_tabela, tabela, caixa, list(v["contrato"])),
-                 column_order=["periodo", "final", "real", "desvio", "desvio_pct", "medio", "sessoes"], height=min(38 + 35 * len(v), 460),
+    st.dataframe(_colorir(v), hide_index=True, key=tabela, selection_mode="single-row", on_select=partial(_da_tabela, tabela, caixa, list(v["contrato"])),
+                 height=min(38 + 35 * len(v), 460),
                  column_config={
                      "periodo": st.column_config.TextColumn("Período"),
-                     "final": numero("Última cotação (€/MWh)", help="O preço de fecho da última sessão antes de a entrega começar."),
+                     "final": numero("Última cotação (€/MWh)", help="O preço de fecho da última sessão antes de a entrega começar. Verde: abaixo do OMIE. Vermelho: acima."),
                      "real": numero("OMIE realizado (€/MWh)", help="A média de todas as horas do período em Portugal."),
-                     "desvio": numero("Desvio da última", format="%+.2f", help="Última cotação menos o OMIE. Positivo: o futuro estava caro."),
-                     "desvio_pct": numero("Em %", format="%+.1f%%"),
-                     "medio": numero("Desvio médio", format="%+.2f", help="A média de todas as cotações do contrato menos o OMIE."),
-                     "sessoes": st.column_config.NumberColumn("Sessões", format="%d")}, **TT._LARGO)
-    b = OD.balanco(v)
+                     "desvio": numero("Desvio da última", help="Última cotação menos o OMIE. Positivo: o futuro estava caro."),
+                     "desvio_pct": numero("Em %", help="O desvio da última cotação em percentagem do OMIE. É ele que dá a força da cor."),
+                     "medio": numero("Desvio médio", help="A média de todas as cotações do contrato menos o OMIE."),
+                     "sessoes": numero("Sessões")}, **TT._LARGO)
     onde = f"{n(abs(b['medio']), 2)} €/MWh {'acima' if b['medio'] > 0 else 'abaixo'} do OMIE"
     st.caption(("Neste período" if b["n"] == 1 else f"Nestes {b['n']} períodos") + f", a última cotação ficou em média {onde}, com um erro médio de "
                f"{n(b['absoluto'], 2)} €/MWh para um lado ou para o outro: {b['abaixo']} abaixo e {b['acima']} acima. Escolhe uma linha para ver o percurso desse "
                "período no gráfico.")
 
 
+def _colorir(v: pd.DataFrame):
+    """A tabela da expectativa com os números à portuguesa e a cor em cada desvio. A da última cotação é a do desvio dela."""
+    ultima, medio = v["desvio_pct"].map(_fundo), (100 * v["medio"] / v["real"]).map(_fundo)
+    fundos = pd.DataFrame({"final": ultima, "desvio": ultima, "desvio_pct": ultima, "medio": medio})
+    v = v[["periodo", "final", "real", "desvio", "desvio_pct", "medio", "sessoes"]]
+    com_sinal = partial(n, casas=2, sinal=True)
+    return (v.style.format({"final": partial(n, casas=2), "real": partial(n, casas=2), "desvio": com_sinal, "medio": com_sinal, "sessoes": n,
+                            "desvio_pct": lambda p: n(p, 1, True) + " %"})
+            .apply(lambda _: fundos.reindex(columns=v.columns, fill_value=""), axis=None))
+
+
 # ---------------------------------------------------------------------------
 # As tabelas
 # ---------------------------------------------------------------------------
+def _faixa(l) -> str:
+    """O preço de hoje (ponto) entre o mínimo e o máximo dos 12 meses, com a média (traço)."""
+    amplo = l.maximo - l.minimo
+    if amplo <= OD.IGUAL:
+        return ""
+    onde = lambda v: 100 * min(max((v - l.minimo) / amplo, 0), 1)
+    return (f'<span class="omip-faixa"><i style="left:{onde(l.media):.1f}%"></i><b style="left:{onde(l.valor):.1f}%;background:{_cor(l.valor - l.media)}"></b></span>')
+
+
 def _tabela(q: dict, zona: str, hoje: pd.Timestamp) -> str:
     t = OD.quadro(q, zona, hoje)
     linhas = []
@@ -418,7 +490,7 @@ def _tabela(q: dict, zona: str, hoje: pd.Timestamp) -> str:
                 doze = f'<td title="Menos de {OD.SESSOES_MINIMO_12M} sessões">—</td>'
             else:
                 longe = l.valor - l.media
-                doze = (f'<td><span class="omip-dica" tabindex="0">{n(l.media, 2)} <span class="min">{n(l.minimo, 2)}–{n(l.maximo, 2)}</span>'
+                doze = (f'<td><span class="omip-dica" tabindex="0">{n(l.media, 2)} <span class="min">{n(l.minimo, 2)}–{n(l.maximo, 2)}</span>{_faixa(l)}'
                         + _balao(f"Média, mínimo e máximo das {n(l.sessoes)} sessões deste contrato desde {l.desde:%d/%m/%Y}.",
                                  f"Hoje está {n(abs(longe), 2)} €/MWh {'acima' if longe > 0 else 'abaixo'} da média ({n(100 * longe / l.media, 1, True)} %).")
                         + "</span></td>")
@@ -440,8 +512,8 @@ def _ou(v: float) -> str:
 def _tabelas(q: dict, hoje: pd.Timestamp) -> None:
     st.subheader(f"Todos os contratos na sessão de {q['sessoes'][-1]:%d/%m/%Y}")
     st.html(_ESTILO + '<div class="omip-duas">' + "".join(f"<div><h5>{nome}</h5>{_tabela(q, z, hoje)}</div>" for z, nome in OD.ZONAS.items()) + "</div>")
-    st.caption("Preço de fecho em €/MWh, carga base. A variação é face à sessão anterior; vermelho é subir, verde é descer. Passa o rato por cima dos números para "
-               "ver mais.")
+    st.caption("Preço de fecho em €/MWh, carga base. Variação face à sessão anterior: verde desceu, vermelho subiu. Na barra dos 12 meses, o ponto é o preço de hoje entre o "
+               "mínimo e o máximo e o traço é a média: verde está abaixo da média, vermelho acima. Passa o rato por cima dos números para ver mais.")
 
 
 def _explicacoes(q: dict) -> None:
@@ -471,6 +543,8 @@ def render() -> None:
     hoje, sessao = pd.Timestamp(TP._agora().date()), q["sessoes"][-1]
     st.markdown("### Futuros de eletricidade no OMIP")
     st.caption(f"Preços de fecho da sessão de {sessao:%d/%m/%Y} ({OD.DIAS[sessao.weekday()]}). Atualiza todos os dias às 19:00.")
+    st.html(_ESTILO + f'<p class="omip-regra">Em toda a página: <b style="background:{COR["barato"]}"></b>mais barato <b style="background:{COR["caro"]}"></b>mais caro, '
+            "para quem compra energia.</p>")
     if (hoje - sessao).days > PARADO:
         st.warning(f"A última sessão é de {sessao:%d/%m/%Y}, há {(hoje - sessao).days} dias: a atualização das 19:00 pode estar parada.")
     _cartoes(q, hoje)
