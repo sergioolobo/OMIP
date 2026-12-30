@@ -469,7 +469,9 @@ def grupo_aba() -> None:
     confere("igual não tem cor", [cor.get((2, k), "") for k in ("final", "desvio", "medio")], [""] * 3)
     confere("o desvio médio tem a cor dele", (vermelho(cor[0, "medio"]), verde(cor[1, "medio"])), (True, True))
     confere("o OMIE e as sessões não têm cor", [cor.get((0, k), "") for k in ("periodo", "real", "sessoes")], [""] * 3)
-    confere("maior desvio, cor mais carregada, até ao limite", (cor[3, "final"] < cor[1, "final"], OT._fundo(200) == OT._fundo(OT.CHEIO)), (True, True))
+    papel = OT.tema.PAGINA["pagina"]
+    longe = lambda c: sum(abs(int(c[i:i + 2], 16) - int(papel[i:i + 2], 16)) for i in (1, 3, 5))
+    confere("maior desvio, mais longe da cor da página, até ao limite", (longe(cor[3, "final"]) > longe(cor[1, "final"]), OT._fundo(200) == OT._fundo(OT.CHEIO)), (True, True))
     mostra = [[est._display_funcs[l, c](t[est.columns[c]][l]) for c in range(1, 7)] for l in (0,)]
     confere("números à portuguesa", mostra, [["80,00", "100,00", "−20,00", "−20,0 %", "+5,00", "1\u202f000"]])
 

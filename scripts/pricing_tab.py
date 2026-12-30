@@ -23,17 +23,20 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import pricing_dados as PD
+import tema
 import trading_dados as TD
 import trading_tab as TT
 from pricing_dados import n
 
 COR = TT.COR
-COR_CALCULO = {"MAX": "#2a78d6", "FLEX": "#eb6834", "Indexado": "#1baf7a"}
-COR_REDES = {"Não": "#2a78d6", "Sim": "#6250d6"}
-COR_PERIODO = {"P": "#e34948", "C": "#eda100", "VN": "#2a78d6", "SV": "#0d366b"}
-PARCELAS = [("omie", "OMIE", "#1baf7a"), ("margem", "Margem sobre o OMIE", "#2a78d6"), ("cgs", "CGS", "#eda100"), ("custos", "Custos indiretos", "#898781"),
-            ("k_interno", "K interno", "#6250d6"), ("k_agente", "K do agente", "#eb6834"),
-            ("perdas", "Perdas", "#c3c2b7"), ("tar", "TAR", "#0d366b")]
+COR_CALCULO = tema.Cores({"MAX": ("#2a78d6", "#338ced"), "FLEX": ("#eb6834", "#e76624"), "Indexado": ("#1baf7a", "#00a888")})
+COR_REDES = tema.Cores({"Não": ("#2a78d6", "#338ced"), "Sim": ("#6250d6", "#e24d8b")})
+COR_HORARIO = tema.Escala(("#86b6ef", "#3987e5", "#1c5cab", "#0d366b"), ("#1757ac", "#338ced", "#84b9f3", "#cce3fd"))
+COR_TIPO_DIA = tema.Escala(("#2a78d6", "#eb6834", "#1baf7a"), ("#338ced", "#e76624", "#00a888"))
+PARCELAS = {"omie": "OMIE", "margem": "Margem sobre o OMIE", "cgs": "CGS", "custos": "Custos indiretos", "k_interno": "K interno",
+            "k_agente": "K do agente", "perdas": "Perdas", "tar": "TAR"}
+COR_PARCELA = tema.Cores({"omie": ("#1baf7a", "#00a888"), "margem": ("#2a78d6", "#338ced"), "cgs": ("#eda100", "#d28e05"), "custos": ("#898781", "#75716e"),
+                          "k_interno": ("#6250d6", "#9887ef"), "k_agente": ("#eb6834", "#e76624"), "perdas": ("#c3c2b7", "#b5b1ae"), "tar": ("#0d366b", "#2370cd")})
 _LARGO = TT._LARGO
 _fig, _mostra, _tabela, _metrica = TT._fig, TT._mostra, TT._tabela, TT._metrica
 _PRECO = ("preco_medio", "Preço médio")
@@ -299,7 +302,7 @@ def _precos(df: pd.DataFrame, q: dict):
     else:
         st.markdown(f"##### {_COLUNAS_PRECO[qual]} por nível de tensão e horário ({'com' if redes == 'Sim' else 'sem'} redes)")
         fig = go.Figure()
-        for h, cor in zip(["SIMPLES", "BI", "TRI", "TETRA"], ["#86b6ef", "#3987e5", "#1c5cab", "#0d366b"]):
+        for h, cor in zip(["SIMPLES", "BI", "TRI", "TETRA"], COR_HORARIO):
             y = x[x["horario"] == h]
             if y.empty:
                 continue
@@ -572,7 +575,7 @@ def _excel(nome: str, entradas: dict, sim: pd.DataFrame, tarifario: pd.DataFrame
 def _grafico_perfil(perfil: dict) -> go.Figure:
     fig = go.Figure()
     horas = np.arange(96) / 4
-    for t, cor in zip(PD.TIPOS_DIA, ("#2a78d6", "#eb6834", "#1baf7a")):
+    for t, cor in zip(PD.TIPOS_DIA, COR_TIPO_DIA):
         fig.add_trace(go.Scatter(x=horas, y=perfil[t], name=PD.NOME_TIPO[t], mode="lines", line=dict(color=cor, width=2),
                                  hovertemplate="%{y:,.1f} kW<extra></extra>"))
     fig = _fig(fig, 260, unificado=True)
@@ -961,11 +964,11 @@ def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
         st.caption(f"Potência: {n(res['potencia_ano'])} €/ano · total {n(res['total_ano'])} €/ano (sem IVA nem impostos).")
     fig = go.Figure()
     xs = [PD.NOME_PERIODO[p] for p in PD.PERIODOS] + ["Média"]
-    for col, nome, cor in PARCELAS:
+    for col, nome in PARCELAS.items():
         if col in ("cgs", "perdas", "tar") and not flex:
             continue
         ys = list(sim[col]) + [res["parcelas"].get(col, 0.0)]
-        fig.add_trace(go.Bar(x=xs, y=ys, name=nome, marker=dict(color=cor, line=dict(color=COR["fundo"], width=1)),
+        fig.add_trace(go.Bar(x=xs, y=ys, name=nome, marker=dict(color=COR_PARCELA[col], line=dict(color=COR["fundo"], width=1)),
                              hovertemplate=f"{nome}: %{{y:,.2f}} €/MWh<extra></extra>"))
     fig = _fig(fig, 320, unificado=False)
     fig.update_layout(barmode="relative")

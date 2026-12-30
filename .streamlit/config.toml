@@ -1,13 +1,20 @@
-# The dashboard paints its own white/orange NOSSA Energia theme with CSS, on top
-# of Streamlit's. Without this, a browser in dark mode makes Streamlit pick its
-# dark theme: white text and dark inputs on the page's forced white background
-# (metric values and table text become invisible).
+# The dashboard has two themes, dark (the default) and light, and each viewer picks
+# one with the button in the header: scripts/tema.py. These colours are for
+# Streamlit's own widgets (inputs, tables, menus) and must stay equal to the ones
+# of the page, PAGINA in tema.py (teste_tema.py checks it).
 [theme]
-base = "light"
 primaryColor = "#E8611A"
+
+[theme.light]
 backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#FFF3EB"
 textColor = "#2D2D2D"
+
+[theme.dark]
+primaryColor = "#F07A3C"
+backgroundColor = "#1A1718"
+secondaryBackgroundColor = "#2E2A2B"
+textColor = "#E6E3E1"
 
 [browser]
 gatherUsageStats = false

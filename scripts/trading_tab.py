@@ -24,14 +24,19 @@ from plotly.subplots import make_subplots
 
 import carteira_tab
 import compras_clientes
+import tema
 import trading_dados as TD
 from trading_dados import n
 
-COR = dict(compra="#6250d6", consumo="#eb6834", exc="#2a78d6", dfc="#e34948", omie="#1baf7a",
-           desvios="#eda100", encargos="#008300", neutro="#898781", tinta="#0b0b0b", tinta2="#52514e",
-           grelha="#e1e0d9", eixo="#c3c2b7", fundo="#ffffff", apagado="#c3c2b7")
-DIVERGENTE = [[0.0, COR["dfc"]], [0.5, "#f0efec"], [1.0, COR["exc"]]]       # defeito ← 0 → excesso
-SEQUENCIAL = ["#cde2fb", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b"]
+COR = tema.Cores({                          # (claro, escuro)
+    "compra": ("#6250d6", "#9887ef"), "consumo": ("#eb6834", "#e76624"), "exc": ("#2a78d6", "#338ced"), "dfc": ("#e34948", "#eb6263"),
+    "omie": ("#1baf7a", "#00a888"), "desvios": ("#eda100", "#d28e05"), "encargos": ("#008300", "#0a7f1c"), "neutro": ("#898781", "#9b9894"),
+    "tinta": ("#0b0b0b", "#e6e3e1"), "tinta2": ("#52514e", "#b9b6b4"), "grelha": ("#e1e0d9", "#353132"), "eixo": ("#c3c2b7", "#5a5455"),
+    "fundo": ("#ffffff", "#1a1718"), "apagado": ("#c3c2b7", "#6b6566"), "balao": ("#ffffff", "#2e2a2b"),
+    "omie_area": ("rgba(27,175,122,0.14)", "rgba(0,168,136,0.22)"), "tinta_area": ("rgba(82,81,78,0.10)", "rgba(185,182,180,0.16)")})
+DIVERGENTE = tema.Escala(("#e34948", "#f0efec", "#2a78d6"), ("#eb6263", "#383435", "#338ced"))      # defeito ← 0 → excesso
+# no escuro, o que está perto de zero confunde-se com o fundo e é o mais alto que se ilumina
+SEQUENCIAL = tema.Escala(("#cde2fb", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b"), ("#1b2a3a", "#17457f", "#2370cd", "#519ced", "#9dc8f7"))
 ICONE = {"alerta": "🔴", "atencao": "🟠", "bom": "🟢", "info": "⚪"}
 _LARGO = ({"width": "stretch"} if tuple(int(x) for x in st.__version__.split(".")[:2]) >= (1, 49)
           else {"use_container_width": True})
@@ -98,7 +103,7 @@ def _fig(fig: go.Figure, altura: int = 340, legenda: bool = True, unificado: boo
         margin=dict(l=8, r=8, t=34 if legenda else 12, b=8), separators=", ",
         hovermode="x unified" if unificado else "closest", showlegend=legenda,
         legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0, xanchor="left", title_text=""),
-        bargap=0.18, hoverlabel=dict(bgcolor="white", font_size=12),
+        bargap=0.18, hoverlabel=dict(bgcolor=COR["balao"], bordercolor=COR["eixo"], font=dict(size=12, color=COR["tinta"])),
     )
     # automargin: sem ele, com margens tão curtas, os números e os títulos dos eixos ficam cortados
     fig.update_xaxes(showgrid=False, linecolor=COR["eixo"], tickcolor=COR["eixo"], ticks="outside",
@@ -411,7 +416,7 @@ def _desvios(per, d, ag, grao):
     if not m.empty:
         lim = float(np.nanpercentile(np.abs(m.to_numpy(dtype=float)), 95)) or 1.0
         fig = go.Figure(go.Heatmap(
-            z=m.to_numpy(dtype=float), x=[f"H{c}" for c in m.columns], y=m.index, colorscale=DIVERGENTE, zmid=0,
+            z=m.to_numpy(dtype=float), x=[f"H{c}" for c in m.columns], y=m.index, colorscale=list(DIVERGENTE), zmid=0,
             zmin=-lim, zmax=lim, xgap=1, ygap=1, colorbar=dict(title="% do consumo", thickness=12),
             hovertemplate="%{y|%d/%m/%Y} · %{x}<br>%{z:+,.1f} % do consumo<extra></extra>"))
         fig.update_yaxes(autorange="reversed", tickformat="%d/%m")
@@ -470,7 +475,7 @@ def _precos(mer, mer_dia, ag, ini, fim, grao):
     fig.add_trace(go.Scatter(x=mg["dia"], y=mg["p_max"], mode="lines", line=dict(width=0), showlegend=False,
                              hoverinfo="skip"))
     fig.add_trace(go.Scatter(x=mg["dia"], y=mg["p_min"], mode="lines", line=dict(width=0), fill="tonexty",
-                             fillcolor="rgba(27,175,122,0.14)", name="Mínimo–máximo", hoverinfo="skip"))
+                             fillcolor=COR["omie_area"], name="Mínimo–máximo", hoverinfo="skip"))
     fig.add_trace(_linha(mg["dia"], mg["p_omie"], "Média", COR["omie"], "€/MWh", 2,
                          customdata=np.stack([mg["p_min"], mg["p_max"]], axis=-1),
                          ))
@@ -529,7 +534,7 @@ def _precos(mer, mer_dia, ag, ini, fim, grao):
     st.subheader("Mapa do preço OMIE: dia × hora")
     m = TD.mapa(mp, "p_omie", "media")
     fig = go.Figure(go.Heatmap(z=m.to_numpy(dtype=float), x=[f"H{c}" for c in m.columns], y=m.index,
-                               colorscale=SEQUENCIAL, xgap=1, ygap=1, colorbar=dict(title="€/MWh", thickness=12),
+                               colorscale=list(SEQUENCIAL), xgap=1, ygap=1, colorbar=dict(title="€/MWh", thickness=12),
                                hovertemplate="%{y|%d/%m/%Y} · %{x}<br>%{z:,.2f} €/MWh<extra></extra>"))
     fig.update_yaxes(autorange="reversed", tickformat="%d/%m")
     _mostra(_fig(fig, max(320, min(900, 14 * len(m) + 80)), legenda=False, unificado=False), "prc_mapa")
@@ -575,7 +580,7 @@ def _cgs(d, ag, grao, ref):
             r = TD.racios(d).sort_values("dia")
             acum = (r["cgs_total"] - ref * r["qv"]).cumsum()
             fig = go.Figure(_linha(r["dia"], acum, "CGS real − referência", COR["tinta2"], "€", 0, fill="tozeroy",
-                                   fillcolor="rgba(82,81,78,0.10)"))
+                                   fillcolor=COR["tinta_area"]))
             fig.add_hline(y=0, line_color=COR["eixo"], line_width=1)
             fig.update_yaxes(title_text="€ acumulados")
             fig.update_xaxes(tickformat="%d/%m", hoverformat="%d/%m/%Y")
@@ -596,9 +601,9 @@ def _cgs(d, ag, grao, ref):
 # ---------------------------------------------------------------------------
 # Versões da liquidação da REN
 # ---------------------------------------------------------------------------
-# As versões são ordenadas (V1 → V6): uma rampa de um só azul, da mais clara (a 1.ª) para a mais escura.
+# As versões são ordenadas (V1 → V6): uma rampa de um só azul, da que menos se vê (a 1.ª) para a que mais se vê.
 # A «Última» é a dos números principais, a tracejado e na tinta do texto.
-RAMPA_VERSOES = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0d366b"]
+RAMPA_VERSOES = tema.Escala(("#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0d366b"), ("#1757ac", "#2370cd", "#338ced", "#6aabf1", "#9dc8f7", "#cce3fd"))
 
 
 def _cor_versao(k: int) -> str:

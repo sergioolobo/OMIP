@@ -126,6 +126,18 @@ republishing them, and this repository is public: that is why the data is encryp
 - The tab warns when the last session is more than five days old.
 - On the server: `systemctl list-timers omip-publico.timer`, `journalctl -u omip-publico.service -n 20`.
 
+## Dark and light mode
+
+The dashboard opens **dark**. The button in the header switches to light and back, without reloading (nobody loses the password or the filters), and
+the browser remembers the choice. The choice belongs to each viewer, never to the server.
+
+Code: `scripts/tema.py`. Every colour is a pair (light, dark): `tema.Cores` and `tema.Escala` give the one of whoever is looking, so palettes are
+never copied to module-level variables nor used inside cached functions. The page itself uses CSS variables (`--n-…`), which flip at once; the charts are
+drawn by the server and follow. Streamlit's own widgets take their colours from `[theme.light]` and `[theme.dark]` in `.streamlit/config.toml`, and the
+button switches them through Streamlit's own menu; if a new version changes that menu, the button saves the choice and reloads the page instead.
+Test: `python scripts/teste_tema.py` (contrast, no loose colours in the tabs, two viewers with different themes, the whole dashboard in both; must
+print `0 falha(s)`).
+
 ## Use Cases
 
 1. **Price level forecasting** — What will Q4/26 settle at in 30/60/90 days?

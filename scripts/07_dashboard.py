@@ -172,6 +172,7 @@ else:
 _LOGO_PATH    = _SCRIPTS_DIR / "assets" / "logo.png"
 if not _LOGO_PATH.exists():                      # only logo.jpg is committed
     _LOGO_PATH = _SCRIPTS_DIR / "assets" / "logo.jpg"
+_LOGO_ESCURO  = _SCRIPTS_DIR / "assets" / "logo_escuro.png"      # white letters, for the dark theme
 _FAVICON_PATH = _SCRIPTS_DIR / "assets" / "favicon.png"
 
 # ---------------------------------------------------------------------------
@@ -190,89 +191,45 @@ import trading_tab  # noqa: E402  (needs set_page_config to have run first)
 import pricing_tab  # noqa: E402
 import compra_tab  # noqa: E402
 import omip_tab  # noqa: E402
+import tema  # noqa: E402
 
 # ===================================================================
 # Branding colours
 # ===================================================================
-ORANGE       = "#E8611A"
+# Read on every run, so each session gets the ones of its own theme (tema.py).
+_ESCURO      = tema.escuro()
+ORANGE       = tema.PAGINA["titulo"]
 ORANGE_LIGHT = "#F28C52"
-ORANGE_PALE  = "#FFF3EB"
-WHITE        = "#FFFFFF"
-DARK_TEXT    = "#2D2D2D"
-GRAY_BG      = "#F7F7F7"
+ORANGE_PALE  = tema.PAGINA["painel"]
+WHITE        = tema.PAGINA["pagina"]
+DARK_TEXT    = tema.PAGINA["tinta"]
+GRAY_BG      = "#231F20" if _ESCURO else "#F7F7F7"
+GRID         = "#353132" if _ESCURO else "#E0E0E0"
 
 # ===================================================================
-# CSS — orange/white Nossa Energia theme
+# CSS — the two themes (dark by default, light for whoever picks it): tema.py
 # ===================================================================
-st.markdown(f"""
-<style>
-    .stApp {{ background-color: {WHITE}; }}
-    header[data-testid="stHeader"] {{ background-color: {ORANGE} !important; }}
-    section[data-testid="stSidebar"] {{
-        background-color: {ORANGE_PALE} !important;
-        border-right: 3px solid {ORANGE};
-    }}
-    section[data-testid="stSidebar"] .stMarkdown h2,
-    section[data-testid="stSidebar"] .stMarkdown h3 {{
-        color: {ORANGE} !important;
-    }}
-    .stTabs [data-baseweb="tab-list"] {{
-        gap: 8px;
-        border-bottom: 2px solid {ORANGE};
-    }}
-    .stTabs [data-baseweb="tab"] {{
-        background-color: {WHITE};
-        color: {DARK_TEXT};
-        border-radius: 8px 8px 0 0;
-        border: 1px solid #ddd;
-        padding: 8px 20px;
-    }}
-    .stTabs [aria-selected="true"] {{
-        background-color: {ORANGE} !important;
-        color: {WHITE} !important;
-        border: 1px solid {ORANGE};
-    }}
-    [data-testid="stMetric"] {{
-        background-color: {ORANGE_PALE};
-        border: 1px solid {ORANGE_LIGHT};
-        border-radius: 8px;
-        padding: 12px;
-    }}
-    [data-testid="stMetricLabel"] {{ color: {ORANGE} !important; }}
-    h1, h2, h3 {{ color: {ORANGE} !important; }}
-    .stDataFrame {{ border: 1px solid {ORANGE_LIGHT}; border-radius: 8px; }}
-    .stButton > button {{
-        background-color: {ORANGE};
-        color: {WHITE};
-        border: none;
-        border-radius: 6px;
-    }}
-    .stButton > button:hover {{
-        background-color: {ORANGE_LIGHT};
-        color: {WHITE};
-    }}
-    span[data-baseweb="tag"] {{ background-color: {ORANGE} !important; }}
-    .footer-text {{ color: {ORANGE}; font-size: 0.85em; }}
-</style>
-""", unsafe_allow_html=True)
+st.markdown(tema.css(), unsafe_allow_html=True)
 
 # ===================================================================
 # Header
 # ===================================================================
 _hdr = st.columns([2, 6, 2])
 with _hdr[0]:
-    if _LOGO_PATH.exists():
-        st.image(str(_LOGO_PATH), width=200)
+    _logo = _LOGO_ESCURO if _ESCURO and _LOGO_ESCURO.exists() else _LOGO_PATH
+    if _logo.exists():
+        st.image(str(_logo), width=200)
 with _hdr[1]:
     _subtitle = "NOSSA Energia — compras, desvios e preços" + (
         f" · {_PREVISOES}" if _PREVISOES else ""
     )
     st.markdown(
-        f'<h1 style="margin-bottom:0; color:{ORANGE} !important;">'
-        "Dashboard Trading</h1>"
-        f'<p style="color:{ORANGE_LIGHT}; margin-top:0;">{_subtitle}</p>',
+        '<h1 style="margin-bottom:0;">Dashboard Trading</h1>'
+        f'<p class="nossa-subtitulo">{_subtitle}</p>',
         unsafe_allow_html=True,
     )
+with _hdr[2]:
+    tema.botao()
 st.markdown("---")
 
 # ===================================================================
@@ -283,8 +240,8 @@ _PLOTLY_LAYOUT = dict(
     plot_bgcolor=GRAY_BG,
     font=dict(color=DARK_TEXT),
     title_font=dict(color=ORANGE, size=16),
-    xaxis=dict(gridcolor="#E0E0E0"),
-    yaxis=dict(gridcolor="#E0E0E0"),
+    xaxis=dict(gridcolor=GRID),
+    yaxis=dict(gridcolor=GRID),
     colorway=[ORANGE, "#1A73E8", ORANGE_LIGHT, "#34A853", "#EA4335", "#9C27B0"],
 )
 

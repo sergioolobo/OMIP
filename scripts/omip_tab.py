@@ -18,18 +18,21 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import omip_dados as OD
+import tema
 import trading_dados as TD
 import trading_publico as TP
 import trading_tab as TT
 from trading_dados import n
 
 # Verde e vermelho têm um só sentido em toda a aba: mais barato e mais caro, para quem compra energia. Por isso não são de nenhuma zona nem do OMIE.
-COR = {"pt": "#2a78d6", "es": "#eb6834", "omie": "#2D2D2D", "barato": "#0a7a2f", "caro": "#c73231", "tenue": "#6b6a66"}
-AREA = {"barato": "rgba(26,152,80,.20)", "caro": "rgba(215,48,39,.18)"}
-FUNDO = {"barato": (26, 152, 80), "caro": (215, 48, 39)}
+COR = tema.Cores({"pt": ("#2a78d6", "#338ced"), "es": ("#eb6834", "#e76624"), "omie": ("#2D2D2D", "#E6E3E1"), "barato": ("#0a7a2f", "#4cbf6b"), "caro": ("#c73231", "#f0807c"),
+                  "tenue": ("#6b6a66", "#a5a2a0"), "legenda": ("rgba(255,255,255,.85)", "rgba(26,23,24,.85)")})
+AREA = tema.Cores({"barato": ("rgba(26,152,80,.20)", "rgba(76,191,107,.24)"), "caro": ("rgba(215,48,39,.18)", "rgba(240,128,124,.24)")})
+FUNDO = tema.Cores({"barato": ("#1a9850", "#2fa858"), "caro": ("#d73027", "#d9534c")})
 CHEIO = 50                                          # % de desvio a partir da qual a célula já não carrega mais
-LINHAS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#6250d6", "#e34948"]     # a ordem é fixa: as vizinhas distinguem-se
-FAIXAS = ["rgba(232,97,26,.07)", "rgba(120,120,120,.05)"]
+# a ordem é fixa: as vizinhas distinguem-se
+LINHAS = tema.Escala(("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#6250d6", "#e34948"), ("#338ced", "#e76624", "#00a888", "#d28e05", "#9887ef", "#eb6263"))
+FAIXAS = tema.Escala(("rgba(232,97,26,.07)", "rgba(120,120,120,.05)"), ("rgba(242,140,82,.08)", "rgba(255,255,255,.035)"))
 CONTRATOS_MAX = 36
 QUADROS = {"sol": "Espanha, solar", "es": "Espanha, baseload"}
 PARADO = 5                                          # dias sem uma sessão nova: o normal são três, e cinco na Páscoa
@@ -37,34 +40,34 @@ _PERIODOS = {"1 mês": 1, "3 meses": 3, "6 meses": 6, "12 meses": 12, "Tudo": No
 _INDICE = "Índice 12 meses"
 _ESTILO = """<style>
 .omip-cartoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:2px 0 6px}
-.omip-cartao{background:#FFF3EB;border:1px solid #F28C52;border-radius:8px;padding:12px 14px;position:relative}
-.omip-cartao h6{margin:0;font-size:.8rem;font-weight:600;color:#B8470F;padding:0}
-.omip-cartao .quem{font-size:.78rem;color:#5c5b57}
-.omip-cartao .valor{font-size:1.55rem;font-weight:650;color:#2D2D2D;line-height:1.35;white-space:nowrap}
-.omip-cartao .valor small{font-size:.8rem;font-weight:400;color:#5c5b57}
+.omip-cartao{background:var(--n-painel);border:1px solid var(--n-painel-borda);border-radius:8px;padding:12px 14px;position:relative}
+.omip-cartao h6{margin:0;font-size:.8rem;font-weight:600;color:var(--n-destaque);padding:0}
+.omip-cartao .quem{font-size:.78rem;color:var(--n-tinta2)}
+.omip-cartao .valor{font-size:1.55rem;font-weight:650;color:var(--n-tinta);line-height:1.35;white-space:nowrap}
+.omip-cartao .valor small{font-size:.8rem;font-weight:400;color:var(--n-tinta2)}
 .omip-cartao .muda{font-size:.78rem;white-space:nowrap}
 .omip-cartao img{width:100%;height:34px;display:block;margin-top:6px}
 .omip-duas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(540px,100%),1fr));gap:6px 32px}
 .omip-duas h5{margin:6px 0 4px;font-size:1.05rem;font-weight:600}
 @media (max-width:640px){.omip-t :is(th,td):nth-child(n+5):not([colspan]){display:none}}
 .omip-t{width:100%;border-collapse:collapse;font-size:.82rem;font-variant-numeric:tabular-nums}
-.omip-t th{text-align:right;font-weight:600;color:#5c5b57;border-bottom:1px solid #d9d8d2;padding:6px;font-size:.76rem;white-space:nowrap}
-.omip-t td{text-align:right;border-bottom:1px solid #efeeea;padding:5px 6px;white-space:nowrap}
+.omip-t th{text-align:right;font-weight:600;color:var(--n-tinta2);border-bottom:1px solid var(--n-linha-forte);padding:6px;font-size:.76rem;white-space:nowrap}
+.omip-t td{text-align:right;border-bottom:1px solid var(--n-linha);padding:5px 6px;white-space:nowrap}
 .omip-t th:nth-child(-n+2),.omip-t td:nth-child(-n+2){text-align:left}
-.omip-t td:nth-child(2){white-space:normal;color:#5c5b57}
-.omip-t tr.tipo td{background:#FFF3EB;color:#B8470F;font-weight:650;border-bottom:1px solid #F28C52}
-.omip-t tr:not(.tipo):hover td{background:#faf9f6}
-.omip-t .v{font-weight:650;color:#2D2D2D}
-.omip-t .min{color:#6b6a66;font-size:.74rem}
+.omip-t td:nth-child(2){white-space:normal;color:var(--n-tinta2)}
+.omip-t tr.tipo td{background:var(--n-painel);color:var(--n-destaque);font-weight:650;border-bottom:1px solid var(--n-painel-borda)}
+.omip-t tr:not(.tipo):hover td{background:var(--n-realce)}
+.omip-t .v{font-weight:650;color:var(--n-tinta)}
+.omip-t .min{color:var(--n-tenue);font-size:.74rem}
 .omip-t img{width:84px;height:22px;vertical-align:middle}
-.omip-regra{margin:0;font-size:.88rem;color:#2D2D2D}
+.omip-regra{margin:0;font-size:.88rem;color:var(--n-tinta)}
 .omip-regra b{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 5px 0 8px;vertical-align:-1px}
-.omip-faixa{display:block;position:relative;height:4px;margin:4px 4px 3px;border-radius:2px;background:#e4e2dc}
-.omip-faixa i{position:absolute;top:-2px;width:2px;height:8px;margin-left:-1px;background:#8a8983}
-.omip-faixa b{position:absolute;top:-3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;box-shadow:0 0 0 1.5px #fff}
+.omip-faixa{display:block;position:relative;height:4px;margin:4px 4px 3px;border-radius:2px;background:var(--n-regua)}
+.omip-faixa i{position:absolute;top:-2px;width:2px;height:8px;margin-left:-1px;background:var(--n-regua-traco)}
+.omip-faixa b{position:absolute;top:-3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;box-shadow:0 0 0 1.5px var(--n-pagina)}
 .omip-dica{position:relative;cursor:help}
-.omip-dica>.balao{display:none;position:absolute;z-index:50;right:0;top:100%;background:#fff;color:#2D2D2D;border:1px solid #c3c2b7;border-radius:6px;
- padding:8px 10px;font-size:.76rem;font-weight:400;line-height:1.45;text-align:left;white-space:normal;width:250px;box-shadow:0 4px 14px rgba(0,0,0,.14)}
+.omip-dica>.balao{display:none;position:absolute;z-index:50;right:0;top:100%;background:var(--n-balao);color:var(--n-tinta);border:1px solid var(--n-balao-borda);border-radius:6px;
+ padding:8px 10px;font-size:.76rem;font-weight:400;line-height:1.45;text-align:left;white-space:normal;width:250px;box-shadow:0 4px 14px var(--n-sombra)}
 .omip-cartao.omip-dica>.balao{left:0;right:auto;width:290px}
 .omip-cartao.omip-dica:last-child>.balao{left:auto;right:0}
 .omip-dica:hover>.balao,.omip-dica:focus>.balao{display:block}
@@ -177,7 +180,8 @@ def _fundo(pct: float) -> str:
     if pd.isna(pct) or abs(pct) < 0.05:
         return ""
     forca = 0.10 + 0.38 * min(abs(pct) / CHEIO, 1)
-    return "background-color: #" + "".join(f"{round(255 - (255 - c) * forca):02x}" for c in FUNDO["caro" if pct > 0 else "barato"])
+    papel, cor = ([int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (tema.PAGINA["pagina"], FUNDO["caro" if pct > 0 else "barato"]))
+    return "background-color: #" + "".join(f"{round(p + (c - p) * forca):02x}" for p, c in zip(papel, cor))
 
 
 def _pinta(fig: go.Figure, x, baixo, cima, base, barato: str, caro: str, **kw) -> None:
@@ -297,7 +301,7 @@ def _por_tipo(q, sessao, hoje, antes, tipo):
         if len(muda):                                   # por baixo do ponto se desceu e por cima se subiu, para não tapar a linha antiga
             for c, m in muda.items():
                 fig.add_annotation(x=nomes[c], y=d.at[c, "pt"], text=f"<b>{_seta(m)} {n(abs(m), 2)}</b>", showarrow=False, yshift=20 if m > 0 else -22,
-                                   bgcolor="rgba(255,255,255,.85)", borderpad=1, font=dict(size=12, color=_cor(m)))
+                                   bgcolor=COR["legenda"], borderpad=1, font=dict(size=12, color=_cor(m)))
             desceram, subiram = int((muda < -OD.IGUAL).sum()), int((muda > OD.IGUAL).sum())
             mudou = " e ".join(OD.colorido(lado, f"{k} {'contrato' if k == 1 else 'contratos'} mais {'caro' if lado > 0 else 'barato'}{'' if k == 1 else 's'}")
                                for lado, k in ((-1, desceram), (1, subiram)) if k) or "nenhum contrato mudou de preço"
