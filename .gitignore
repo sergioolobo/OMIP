@@ -56,3 +56,5 @@ trading/dados/
 pricing/dados/
 # Consumo por cliente (aba «Compras» do Dashboard Trading): o mesmo (clientes_dados.py, no projeto Compra OMIE); para o servidor só clientes/pub, cifrado.
 clientes/dados/
+# Carteira (aba «Carteira» do Dashboard Trading): o mesmo (carteira_dados.py, no projeto Compra OMIE); para o servidor só carteira/pub, cifrado.
+carteira/dados/

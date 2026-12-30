@@ -22,6 +22,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+import carteira_tab
 import compras_clientes
 import trading_dados as TD
 from trading_dados import n
@@ -873,7 +874,7 @@ def render() -> None:
     st.caption(f"{len(d)} dias liquidados no intervalo · último dia liquidado pela REN: {ultimo:%d/%m/%Y} · "
                f"dados gerados a {q['meta'].get('gerado', '—')}")
     _origem_dos_dias(d_all, ini, fim)
-    abas = st.tabs(["Resumo", "Compras", "Desvios", "Preços", "CGS", "Versões", "Mercado", "Dados"])
+    abas = st.tabs(["Resumo", "Compras", "Desvios", "Preços", "CGS", "Versões", "Mercado", "Carteira", "Dados"])
     with abas[0]:
         _resumo(p, d, d_ant, ag, grao, ref)
     with abas[1]:
@@ -889,4 +890,6 @@ def render() -> None:
     with abas[6]:
         _mercado(q["agentes_dia"], q["agentes"], ini, fim, q["meta"])
     with abas[7]:
+        carteira_tab.render()                                 # tem as suas datas: não segue o período do topo
+    with abas[8]:
         _dados(q)

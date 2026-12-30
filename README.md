@@ -18,6 +18,7 @@ shows, for any period:
 | Preços | OMIE day-ahead price, imbalance prices and spreads, hourly profile, the price we actually paid |
 | CGS | Imbalances + regulation charges per MWh consumed, against a reference value, by day/week/month |
 | Mercado | Imbalance cost per MWh of every market agent (public REN data) and where NOSSA Energia ranks |
+| Carteira | The electricity portfolio from day X to day Y (its own dates): GWh/year and supply points at the start and at the end, who joined, who left and why, by agent, voltage level, municipality, customer or CPE, and what is already scheduled |
 | Dados | Coverage of each source and the warnings raised while reading it |
 
 Code: `scripts/trading_tab.py` (UI) and `scripts/trading_dados.py` (loading + maths, no Streamlit).
@@ -28,6 +29,11 @@ The three per-purchase sub-tabs of **Compras** have their own files: `scripts/co
 the daily purchase already downloaded: `clientes/dados/` is plain and git-ignored, `clientes/pub/` is encrypted like
 `trading/pub/`. Customer tax numbers, bank accounts, e-mails and phone numbers are never included. With neither folder
 those sub-tabs say there is no data yet and everything else works as usual.
+
+**Carteira** works the same way: `scripts/carteira_tab.py` (UI), `scripts/carteira_dados.py` (loading + maths) and
+`scripts/teste_carteira.py` (test, including the screen). Every change is one movement — `E` joined, `S` left, `R` annual
+consumption revised — so start + joined − left + revisions always equals the end. `carteira_dados.py` in the «Compra OMIE»
+project writes `carteira/dados/` (plain, git-ignored) and `carteira/pub/` (encrypted) from the EGASI database, read-only.
 
 ### Where the data comes from
 
