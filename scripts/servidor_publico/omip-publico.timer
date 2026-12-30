@@ -1,0 +1,10 @@
+[Unit]
+Description=Dashboard Trading: cotacoes do OMIP, todos os dias as 19:00 (e de meia em meia hora ate as 22:30, se o boletim se atrasar)
+
+[Timer]
+OnCalendar=*-*-* 19..22:00,30:00 Europe/Lisbon
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

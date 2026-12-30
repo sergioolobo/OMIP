@@ -4,8 +4,8 @@ Production-quality forecasting system for **OMIP forward contracts** on the Iber
 
 ## Dashboard Trading (main tab)
 
-The Streamlit app (`scripts/07_dashboard.py`) opens on **Dashboard Trading**, followed by **Dashboard Pricing**.
-The two forecast tabs are switched off for now, to free memory: OMIP since 22/12/2026 (`SHOW_OMIP_TAB` in
+The Streamlit app (`scripts/07_dashboard.py`) opens on **Dashboard Trading**, followed by **Dashboard Pricing**, **Compra** and **OMIP**.
+The two forecast tabs are switched off for now, to free memory: the OMIP forecast since 22/12/2026 (`SHOW_OMIP_TAB` in
 `scripts/07_dashboard.py`; the pipeline below still runs every day and feeds the OMIP quotes of the Pricing simulator)
 and OMIE day-ahead since 15/12/2026 (`SHOW_OMIE_TAB`; its models and data are no longer deployed). The trading tab
 shows, for any period:
@@ -90,6 +90,37 @@ or is stored here.
 - Browsers ignore `confirm()`/`alert()` in a cross-origin frame: the framed pages must use `<dialog>`.
 
 Code: `scripts/compra_tab.py`. Test: `python scripts/teste_compra.py` (must print `0 falha(s)`).
+
+## OMIP (fourth tab)
+
+The electricity futures of Portugal and Spain (base load; monthly, quarterly and yearly contracts): what each delivery period costs
+today, how those prices moved, and whether the market got it right. Same team password as the other tabs. Not to be confused with *Previsão OMIP*, the price
+forecast below, which is switched off.
+
+| Section | What it answers |
+|---------|-----------------|
+| Four figures | The next month, quarter and year in Portugal and the 12-month index, each with its last 30 sessions |
+| Curva forward | Every day of the next 12 months at the price of the shortest contract that covers it (month, quarter, year), or one point per contract of one type; Portugal and Spain, and against the session of a week, a month or three months ago |
+| Evolução | How the 12-month index or up to six contracts moved, open or already delivered, since 2018 |
+| Expectativa e realizado | For every month, quarter and year already closed: the last quote before delivery, the average quote and the actual OMIE average in Portugal, with the errors |
+| Todos os contratos | Settlement price, change on the previous session, 12-month average / minimum / maximum and trend of every contract, per country |
+| Perceber os futuros | What each thing means and where it comes from |
+
+Code: `scripts/omip_tab.py` (UI), `scripts/omip_dados.py` (maths, no Streamlit). Test: `python scripts/teste_omip.py` (made-up
+bulletins and hand-made numbers, including the screen; must print `0 falhas`).
+
+**Data.** `scripts/omip_publico.py` reads the settlement prices from OMIP's daily market bulletins (PDF) and the day-ahead prices
+from OMIE's public files, and writes `omip/pub/` (one encrypted file per year of sessions, plus the base). It runs on a company
+server, not on a PC, every day at 19:00 Lisbon time and every half hour until 22:30 if the bulletin is late (about 9 in 10 are out by 19:00;
+the latest in 2026 came out at 20:26): `scripts/servidor_publico/omip.sh`, `omip-publico.service` and `.timer`, installed by
+`instalar.sh` next to the 10:00 job. A run with nothing new publishes nothing. The bulletins are public, but OMIP's legal notice does not allow
+republishing them, and this repository is public: that is why the data is encrypted.
+
+- Prices are read from the last two columns with decimals, and each quote must equal the previous session's plus the change
+  printed in the bulletin. A bulletin that fails that check, repeats the previous day's prices (OMIP did that a few times until
+  2021) or cannot be read is left out, with a message, and tried again on every run for 45 days; the other sessions are kept.
+- The tab warns when the last session is more than five days old.
+- On the server: `systemctl list-timers omip-publico.timer`, `journalctl -u omip-publico.service -n 20`.
 
 ## Use Cases
 

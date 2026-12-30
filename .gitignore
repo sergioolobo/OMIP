@@ -58,3 +58,6 @@ pricing/dados/
 clientes/dados/
 # Carteira (aba «Carteira» do Dashboard Trading): o mesmo (carteira_dados.py, no projeto Compra OMIE); para o servidor só carteira/pub, cifrado.
 carteira/dados/
+
+# Cotações do OMIP em claro: só neste computador (scripts/omip_publico.py --historico …)
+omip/dados/

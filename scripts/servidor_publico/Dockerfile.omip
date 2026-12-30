@@ -1,0 +1,7 @@
+# O contentor onde corre o scripts/omip_publico.py no servidor: Python e o leitor de PDF, sem browser.
+FROM python:3.13-slim-bookworm
+ENV PYTHONUTF8=1 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 TZ=Europe/Lisbon
+RUN pip install --no-cache-dir --root-user-action=ignore pdfplumber==0.11.9 cryptography==50.0.2 tzdata
+RUN useradd --uid 1000 --create-home robo
+USER robo
+WORKDIR /painel

@@ -8,3 +8,4 @@ pricing/pub/*.bin binary
 clientes/pub/*.bin binary
 carteira/pub/*.bin binary
 scripts/servidor_publico/* text eol=lf
+omip/pub/*.bin binary

@@ -1,0 +1,12 @@
+[Unit]
+Description=Dashboard Trading: cotacoes do OMIP para a aba OMIP
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+LoadCredentialEncrypted=palavra:/etc/credstore.encrypted/trading-publico.palavra
+ExecStart=/opt/dashboard-trading/omip.sh
+TimeoutStartSec=25min

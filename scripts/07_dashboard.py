@@ -1,7 +1,7 @@
 """
 07_dashboard.py — Dashboard Trading
 =================================================
-Four top-level tabs (the two forecast tabs are switched off for now):
+Top-level tabs (the two forecast tabs are switched off for now):
 
   🏠 Dashboard Trading — the main tab: purchase history, imbalances (excess /
                          deficit) and what they cost, OMIE and imbalance prices,
@@ -21,6 +21,13 @@ Four top-level tabs (the two forecast tabs are switched off for now):
                          project's pricing_dados.py; encrypted like trading, same
                          team password).
 
+  📈 OMIP              — electricity futures of Portugal and Spain: forward
+                         curve, 12-month index, how prices moved, and whether
+                         the market got it right against OMIE.
+                         Code: omip_tab.py + omip_dados.py.
+                         Data: ../omip/ (omip_publico.py, on a company server
+                         every day at 19:00; encrypted, same team password).
+
   📊 Previsão OMIP     — Iberian electricity futures forecasts (secondary)
                          Sub-tabs: Forecasts | Fundamentals | Model Performance
                          OFF since 22/12/2026 (SHOW_OMIP_TAB below), to free
@@ -38,8 +45,9 @@ Run with:
 Data sources:
     Trading tab →  ./trading/
     Pricing tab →  ./pricing/
+    OMIP        →  ./omip/
     OMIE tab    →  ./omie_forecast/
-    OMIP tab    →  ./scripts/data/processed/
+    Previsão OMIP → ./scripts/data/processed/
 """
 from __future__ import annotations
 
@@ -181,6 +189,7 @@ st.set_page_config(
 import trading_tab  # noqa: E402  (needs set_page_config to have run first)
 import pricing_tab  # noqa: E402
 import compra_tab  # noqa: E402
+import omip_tab  # noqa: E402
 
 # ===================================================================
 # Branding colours
@@ -533,13 +542,14 @@ with _omip_sidebar_ctx:
 # forecasts are secondary tabs after it. A hidden tab becomes a swallowing
 # context, so its block below skips out cleanly.
 _tabs = iter(st.tabs(
-    ["🏠 Dashboard Trading", "💶 Dashboard Pricing", "🛒 Compra"]
+    ["🏠 Dashboard Trading", "💶 Dashboard Pricing", "🛒 Compra", "📈 OMIP"]
     + (["📊 Previsão OMIP"] if SHOW_OMIP_TAB else [])
     + (["⚡ Previsão OMIE"] if SHOW_OMIE_TAB else [])
 ))
 tab_trading = next(_tabs)
 tab_pricing = next(_tabs)
 tab_compra  = next(_tabs)
+tab_futuros = next(_tabs)
 tab_omip    = next(_tabs) if SHOW_OMIP_TAB else _SkipContext()
 tab_omie    = _SafeTab(next(_tabs)) if SHOW_OMIE_TAB else _SkipContext()
 
@@ -579,6 +589,17 @@ with tab_compra:
     except Exception as _compra_err:  # never let this tab take the others down
         st.error(f"A compra não conseguiu abrir: {_compra_err}")
         st.exception(_compra_err)
+
+
+# ===================================================================
+# ═══ TAB — OMIP (futures; not the price forecast below) ═════════════
+# ===================================================================
+with tab_futuros:
+    try:
+        omip_tab.render()
+    except Exception as _futuros_err:  # never let this tab take the others down
+        st.error(f"A aba do OMIP não conseguiu abrir: {_futuros_err}")
+        st.exception(_futuros_err)
 
 
 # ===================================================================
