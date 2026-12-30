@@ -23,6 +23,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import pricing_dados as PD
+import pricing_lancamento
+import tarifas as TF
 import tema
 import trading_dados as TD
 import trading_tab as TT
@@ -55,6 +57,22 @@ def _quadros_claro(assinatura: str) -> dict:
 @st.cache_data(show_spinner="A abrir os dados de pricing…")
 def _quadros_cifrado(assinatura: str, palavra: str) -> dict:
     return PD.quadros(PD.ler_cifrado(palavra))
+
+
+@st.cache_resource(show_spinner="A abrir os clientes do OLMC…", max_entries=1)
+def _mercado_lido(assinatura: str, _palavra: str | None) -> pd.DataFrame:
+    return PD.mercado(_palavra)
+
+
+def _mercado() -> pd.DataFrame | None:
+    """Os CPEs do OLMC que não são clientes (uns milhares de linhas, partilhadas por quem está a ver); None sem eles."""
+    if not PD.tem_mercado():
+        return None
+    palavra = st.session_state.get("pricing_palavra") or st.session_state.get("trading_palavra")
+    try:
+        return _mercado_lido(PD.assinatura(), palavra)
+    except PD.PalavraErrada:
+        return None
 
 
 def _obter() -> dict | None:
@@ -506,7 +524,7 @@ def _agentes(df: pd.DataFrame):
 # ---------------------------------------------------------------------------
 _CAMPOS_MODELO = ("nome", "calculo", "nivel", "horario", "ciclo", "perfil", "consumo", "potencia", "preco_potencia",
                   "cgs", "custos", "k_interno", "k_agente", "perdas", "margem", "inicio", "duracao", "novos_desde",
-                  "omie", "tar", "concorrencia")
+                  "omie", "tar", "tar_ano", "concorrencia")
 CICLOS = {"diario": "Diário", "semanal": "Semanal", "opcional": "Semanal opcional"}
 _FORMATO_HORARIO = {"SIMPLES": "Simples", "BI": "Bi-horário", "TRI": "Tri-horário", "TETRA": "Tetra-horário"}
 
@@ -599,7 +617,82 @@ def _grafico_previsao(meses: pd.DataFrame) -> go.Figure:
     return fig
 
 
-def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
+def _cliente_novo(q: dict, todos: pd.DataFrame) -> tuple[pd.Series | None, pd.DataFrame]:
+    """Procurar quem ainda não é cliente nos dados do OLMC. -> (a ficha, as leituras), ou (None, vazio) sem escolher um CPE."""
+    oc, info = q["olmc_cpes"], q["meta"].get("mercado") or {}
+    merc = _mercado()
+    if merc is None or not info:
+        merc = None
+        if oc.empty:
+            st.caption("Ainda não há CPEs do OLMC nos dados. Para um cliente novo, no computador do escritório: "
+                       "`python pricing_dados.py --olmc PT…` (fica cá na publicação seguinte).")
+            return None, pd.DataFrame()
+    achados = pd.DataFrame()
+    if merc is not None:
+        l = st.columns([2, 1.1, 1.6, 1.1])
+        texto = l[0].text_input("Procurar no OLMC", key="prc_mer_texto", placeholder="CPE, concelho ou CAE",
+                                help="Várias palavras juntam-se: «maia 25» dá os CPEs da Maia com um CAE começado por 25.")
+        niveis = l[1].multiselect("Nível", ["MAT", "AT", "MT", "BTE"], key="prc_mer_nivel", placeholder="Todos")
+        setores = l[2].multiselect("Setor", sorted(merc["setor"].unique()), key="prc_mer_setor", placeholder="Todos")
+        minimo = l[3].number_input("Mínimo (MWh/ano)", min_value=0, value=0 if texto else 1000, step=500,
+                                   key=f"prc_mer_min_{bool(texto)}")
+        l = st.columns(2)
+        so_novos = l[0].checkbox("Só quem não é nosso cliente", value=True, key="prc_mer_novos",
+                                 help="Esconde os CPEs da nossa Lista de Preços: ativos, em contrato e desativos.")
+        so_curva = l[1].checkbox("Só com diagrama de carga no OLMC", key="prc_mer_curva",
+                                 help="Os que têm curva de 15 minutos no OLMC: abre-se o diagrama deles na plataforma da "
+                                      "empresa e a curva fica aqui na atualização seguinte.")
+        achados = PD.procurar_mercado(merc, texto, niveis, setores, minimo,
+                                      fora=frozenset(todos["cpe"]) if so_novos else frozenset(), com_curva=so_curva)
+    nas_curvas = {} if oc.empty else {r["cpe"]: r for _, r in oc.iterrows()}
+    linhas = {r.cpe: r for r in achados.head(200).itertuples()} if not achados.empty else {}
+    opcoes = [""] + (list(linhas) if merc is not None else list(oc.sort_values("consumo_12m_kwh", ascending=False)["cpe"]))
+    escolhido = st.session_state.get("prc_sim_olmc")
+    if escolhido and escolhido not in opcoes:                     # o de um modelo aberto, ou o que a procura deixou de mostrar
+        if escolhido in nas_curvas or (merc is not None and (merc["cpe"] == escolhido).any()):
+            opcoes.insert(1, escolhido)
+            if merc is not None and escolhido not in linhas and (merc["cpe"] == escolhido).any():
+                linhas[escolhido] = next(merc[merc["cpe"] == escolhido].itertuples())
+        else:
+            st.session_state["prc_sim_olmc"] = ""
+
+    def rotulo(c):
+        if not c:
+            return "— sem CPE: só os pressupostos —"
+        if c in linhas:
+            r = linhas[c]
+            return (f"{c} — {r.nivel} — {n(r.mwh, 0)} MWh/ano — {r.concelho or '?'} — {r.setor}"
+                    + (" — com curva" if c in nas_curvas and nas_curvas[c]["curva_dias"] else ""))
+        r = nas_curvas[c]
+        mwh = f"{n(r['consumo_12m_kwh'] / 1000, 0)} MWh/ano" if pd.notna(r["consumo_12m_kwh"]) else "consumo ?"
+        return (f"{c} — {r['nivel']} — {mwh} — {r['concelho'] if pd.notna(r['concelho']) else '?'}"
+                + (" — com curva" if r["curva_dias"] else ""))
+
+    cpe = st.selectbox("Cliente", opcoes, format_func=rotulo, key="prc_sim_olmc")
+    if merc is not None:
+        st.caption(f"{n(len(achados))} CPEs com estes filtros" + (", os 200 maiores na lista" if len(achados) > 200 else "")
+                   + f". São os {n(len(merc))} de BTE, MT, AT e MAT do OLMC com 100 MWh/ano ou mais, com as leituras de "
+                   f"{info['de'][5:]}/{info['de'][:4]} a {info['ate'][5:]}/{info['ate'][:4]}.")
+        if not achados.empty:
+            with st.expander("Ver a lista", expanded=False):
+                _tabela(achados.head(2000), {"cpe": ("CPE", "texto"), "nivel": ("Nível", "texto"), "mwh": ("MWh/ano", 0),
+                                             "kva": ("kVA", 0), "concelho": ("Concelho", "texto"), "cae": ("CAE", "texto"),
+                                             "setor": ("Setor", "texto"), "curva": ("Diagrama no OLMC", "texto")},
+                        "prc_mer_lista", altura=320, baixar="clientes do OLMC.csv")
+    if not cpe:
+        return None, pd.DataFrame()
+    if cpe in nas_curvas and (cpe not in linhas or nas_curvas[cpe]["curva_dias"]):
+        ol = nas_curvas[cpe]
+        return ol, q["olmc_leituras"][q["olmc_leituras"]["cpe"] == cpe]
+    ol, leituras = PD.ficha_do_mercado(linhas[cpe]._asdict(), info)
+    if ol["curva"]:
+        st.caption("O OLMC tem o diagrama de carga deste CPE, mas ainda não está na nossa base: abre-o na plataforma da empresa "
+                   "e fica aqui na atualização seguinte. Até lá, a energia de cada período é a das leituras e a forma do dia a "
+                   "do perfil da ERSE.")
+    return ol, leituras
+
+
+def _simulador(q: dict, todos: pd.DataFrame):
     par = q["parametros"]
     if q["forma"].empty or q["sazonal"].empty:
         st.warning("Os dados de pricing ainda não têm a forma do OMIE para a previsão: corre outra vez o "
@@ -638,8 +731,8 @@ def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
         st.session_state["prc_sim_origem"] = "Um CPE da carteira" if cpe_m in set(cand["cpe"]) else "Um cliente novo"
         if cpe_m in set(cand["cpe"]):
             st.session_state["prc_sim_cpe"] = cpe_m
-        elif cpe_m and not q["olmc_cpes"].empty and cpe_m in set(q["olmc_cpes"]["cpe"]):
-            st.session_state["prc_sim_olmc"] = cpe_m
+        else:
+            st.session_state["prc_sim_olmc"] = cpe_m or ""
     modelo = st.session_state.get("prc_sim_modelo") or {}
 
     def dv(campo, omissao):
@@ -647,8 +740,8 @@ def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
 
     st.markdown("##### 1 · O cliente")
     c = st.columns([1.3, 3])
-    origem = c[0].radio("Partir de", ["Um CPE da carteira", "Um cliente novo"], key="prc_sim_origem")
-    base, ol = None, None                          # a linha da carteira; a ficha do OLMC (clientes novos)
+    origem = c[0].radio("Partir de", ["Um cliente novo", "Um CPE da carteira"], key="prc_sim_origem")
+    base, ol, leit_o = None, None, pd.DataFrame()  # a linha da carteira; a ficha e as leituras do OLMC (clientes novos)
     oc = q["olmc_cpes"]
     if origem == "Um CPE da carteira":
         rot = {r.cpe: f"{r.cliente} — {r.cpe} — {r.tarifa} ({n(r.consumo_mwh or 0, 1)} MWh)" for r in cand.itertuples()}
@@ -658,30 +751,8 @@ def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
         if base is not None and not oc.empty and base["cpe"] in set(oc["cpe"]):
             ol = oc[oc["cpe"] == base["cpe"]].iloc[0]
     else:
-        if oc.empty:
-            c[1].caption("Ainda não há CPEs do OLMC nos dados. Para um cliente novo, no computador do escritório: "
-                         "`python pricing_dados.py --olmc PT…` (fica cá na publicação seguinte).")
-        else:
-            def rot_o(cpe_):
-                if not cpe_:
-                    return "— sem CPE: só os pressupostos —"
-                x = oc[oc["cpe"] == cpe_]
-                if x.empty:
-                    return str(cpe_)
-                r = x.iloc[0]
-                mwh = f"{n(r['consumo_12m_kwh'] / 1000, 1)} MWh/ano" if pd.notna(r["consumo_12m_kwh"]) else "consumo ?"
-                return (f"{cpe_} — {r['nivel']} {_FORMATO_HORARIO.get(r['horario'], '').lower()} — {mwh} — "
-                        f"{r['concelho'] if pd.notna(r['concelho']) else '?'} — CAE {r['cae'] if pd.notna(r['cae']) else '?'}"
-                        + (" — com curva" if r["curva_dias"] else ""))
-            lista_o = [""] + list(oc.sort_values("consumo_12m_kwh", ascending=False)["cpe"])
-            cpe_o = c[1].selectbox("CPE do cliente no OLMC (escreve para procurar)", lista_o, format_func=rot_o,
-                                   key="prc_sim_olmc")
-            if cpe_o:
-                ol = oc[oc["cpe"] == cpe_o].iloc[0]
-            info_o = q["meta"].get("olmc", {})
-            c[1].caption(f"{len(oc)} CPEs do OLMC (a base da empresa, lida a {info_o.get('verificado') or '—'}). "
-                         "Para outro: `python pricing_dados.py --olmc PT…` no computador do escritório — fica cá na "
-                         "publicação seguinte.")
+        with c[1]:
+            ol, leit_o = _cliente_novo(q, todos)
     sufixo = (f"{base['cpe'] if base is not None else ol['cpe'] if ol is not None else 'novo'}"
               f"_{modelo.get('_id', '')}")
     nivel_ol = None
@@ -720,9 +791,11 @@ def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
     potencia = l[4].number_input("Potência (kVA)", min_value=0.0, step=1.0, format="%.2f",
                                  value=float(dv("potencia", pot0)), key=f"prc_sim_pot_{sufixo}")
     if ol is not None and base is None:
-        st.caption(f"Do OLMC: {ol['nivel']}, tarifa de acesso {ol['tarifa_acesso']}, ciclo do contador "
-                   f"{CICLOS.get(ol['ciclo'], ol['ciclo']).lower()}{' (feriados como domingo)' if ol['feriados'] else ''}, "
-                   f"{ol['tipo_instalacao']}, CAE {ol['cae'] if pd.notna(ol['cae']) else '?'}, "
+        cae = ol["cae"] if pd.notna(ol["cae"]) and ol["cae"] else "?"
+        st.caption(f"Do OLMC: {ol['nivel']}, " + (f"tarifa de acesso {ol['tarifa_acesso']}, " if ol["tarifa_acesso"] else "")
+                   + f"ciclo do contador {CICLOS.get(ol['ciclo'], ol['ciclo']).lower()}"
+                   f"{' (feriados como domingo)' if ol['feriados'] else ''}, "
+                   + (f"{ol['tipo_instalacao']}, " if ol["tipo_instalacao"] else "") + f"CAE {cae} ({PD.setor(cae).lower()}), "
                    f"{ol['concelho'] if pd.notna(ol['concelho']) else '?'}"
                    + (", com produção (autoconsumo)" if ol["producao"] else "")
                    + (f" — MAT: o simulador usa o AT." if ol["nivel"] == "MAT" else ""))
@@ -734,8 +807,8 @@ def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
     perfis_erse = sorted(q["forma_perfis"]["perfil"].unique()) if not q["forma_perfis"].empty else ["A", "B", "C"]
     perfil_base0 = (base["perfil"] if base is not None else ol["perfil"] if ol is not None else "")
     perfil0 = dv("perfil", perfil_base0 if perfil_base0 in perfis_erse else ("A" if nivel != "BTN" else "C"))
-    leit_o = (q["olmc_leituras"][q["olmc_leituras"]["cpe"] == ol["cpe"]] if ol is not None and
-              not q["olmc_leituras"].empty else pd.DataFrame())
+    if ol is not None and leit_o.empty and not q["olmc_leituras"].empty:
+        leit_o = q["olmc_leituras"][q["olmc_leituras"]["cpe"] == ol["cpe"]]
     curva_o = PD.perfil_de_tabela(q["olmc_perfis"], "cpe", ol["cpe"]) if ol is not None else None
     fontes = ((["Leituras do OLMC"] if len(leit_o) and base is None else [])
               + (["Curvas do CPE (EGASI)"] if perfil_cpe else [])
@@ -832,7 +905,7 @@ def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
                                 **{PD.NOME_PERIODO[p]: mm[p].round(0) for p in PD.PERIODOS},
                                 "Total": mm["total"].round(0),
                                 **{f"% {PD.NOME_PERIODO[p].lower()}": (100 * mm[p] / tot).round(1) for p in PD.PERIODOS}})
-            st.dataframe(vis, hide_index=True, use_container_width=True)
+            st.dataframe(vis, hide_index=True, **_LARGO)
             st.caption("O 1.º e o último mês podem estar incompletos (a janela é a dos últimos 365 dias com leituras).")
 
     # ---- o contrato
@@ -887,14 +960,23 @@ def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
                             "(com CGS, perdas e TAR).")
     flex = calculo == "FLEX"
     omie0 = {p: float((modelo.get("omie") or {}).get(p, r["omie"][p])) for p in PD.PERIODOS}
-    tar0 = modelo.get("tar") or PD.tar_omissao(par.get("tar", {}), nivel, horario, potencia)
+    anos_tar = sorted(TF.REGULADOS)
+    ano_tar0 = int(dv("tar_ano", min(max(inicio.year, anos_tar[0]), anos_tar[-1])))
+    ano_tar = st.selectbox("Tarifas de acesso (TAR) de", anos_tar, index=anos_tar.index(ano_tar0) if ano_tar0 in anos_tar else
+                           len(anos_tar) - 1, key=f"prc_sim_anotar_{sufixo}_{inicio.year}", disabled=not flex,
+                           help="Por omissão, as do ano em que o contrato começa. Só entram no FLEX.")
+    tar_ano, tar_pot_ano, tar_fonte = TF.tar_do_simulador(ano_tar)
+    tar0 = (modelo.get("tar") if int(modelo.get("tar_ano") or par.get("tar_ano") or 0) == ano_tar else None) or \
+        PD.tar_omissao(tar_ano, nivel, horario, potencia)
+    if flex and meses[-1].year > ano_tar:
+        st.caption(f"O contrato vai até {meses[-1]:%m/%Y} e só há TAR até {ano_tar}: os meses seguintes levam as mesmas.")
     tabela = pd.DataFrame({"Período": [PD.NOME_PERIODO[p] for p in PD.PERIODOS],
                            "Parte do consumo (%)": [100 * r["pesos"][p] for p in PD.PERIODOS],
                            "OMIE previsto (€/MWh)": [round(omie0[p], 2) for p in PD.PERIODOS],
                            "TAR (€/kWh)": [float(tar0.get(p, 0.0)) for p in PD.PERIODOS]})
     st.markdown("**OMIE e TAR de cada período** — o OMIE vem da previsão e pode mudar-se à mão")
     chave_tab = (f"prc_sim_tab_{sufixo}_{nivel}_{horario}_{potencia > 20.7}_{ciclo}_{inicio}_{duracao}_{novos}_{fonte_c}_"
-                 f"{round(sum(omie0.values()), 3)}")
+                 f"{ano_tar}_{round(sum(omie0.values()), 3)}")
     ed = st.data_editor(tabela, hide_index=True, key=chave_tab, disabled=["Período", "Parte do consumo (%)"] +
                         ([] if flex else ["TAR (€/kWh)"]),
                         column_config={"Parte do consumo (%)": st.column_config.NumberColumn(format="%.1f"),
@@ -907,9 +989,8 @@ def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
         st.caption("⚠️ TAR a 0: preço sem redes. Para um preço com redes, escreve as tarifas de acesso deste nível e "
                    "opção horária.")
     elif flex:
-        ref_pot = PD.tar_potencia_omissao(par.get("tar_potencia", {}), nivel, potencia)
-        st.caption(f"TAR de {par.get('tar_ano') or '—'} ({par.get('tar_fonte') or 'config.PRICING_TAR'}); mudam em janeiro. "
-                   "Põe-nas a 0 para um preço sem redes." + (f" TAR de {ref_pot} (para o preço da potência com redes)."
+        ref_pot = PD.tar_potencia_omissao(tar_pot_ano, nivel, potencia)
+        st.caption(f"TAR de {ano_tar} ({tar_fonte}). Põe-nas a 0 para um preço sem redes." + (f" TAR de {ref_pot} (para o preço da potência com redes)."
                                                             if ref_pot else ""))
 
     # ---- os pressupostos
@@ -932,6 +1013,10 @@ def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
     perdas = l[5].number_input("Perdas (fator)", value=float(dv("perdas", par.get("perdas", {}).get(nivel, 1.16))),
                                step=0.01, format="%.3f", key=f"prc_sim_perdas_{sufixo}_{nivel}", disabled=not flex,
                                help="1,08 = 8 % de perdas na rede. Só entra no FLEX.")
+    if flex:
+        pe = TF.perdas(TF.regulados(ano_tar), nivel, ciclo)
+        st.caption(f"Perdas da ERSE de {ano_tar} em {nivel}: " + " · ".join(
+            f"{PD.NOME_PERIODO[p].lower()} {n(pe[p], 3)}" for p in PD.PERIODOS) + ".")
     if cg:
         st.caption(f"CGS real da NOVAE nos últimos 365 dias liquidados ({cg[1]:%d/%m/%Y} a {cg[2]:%d/%m/%Y}): "
                    f"**{n(cg[0], 2)} €/MWh** (Dashboard Trading).")
@@ -1025,7 +1110,7 @@ def _simulador(q: dict, todos: pd.DataFrame, omip: pd.DataFrame | None):
                 "curva": fonte_c, "consumo": consumo, "potencia": potencia, "preco_potencia": pot_dia,
                 "inicio": inicio.isoformat(), "duracao": duracao, "novos_desde": novos.isoformat(),
                 "margem": margem, "cgs": cgs, "custos": custos, "k_interno": k_int, "k_agente": k_ag, "perdas": perdas,
-                "omie": omie, "tar": tar, "concorrencia": concorrencia,
+                "omie": omie, "tar": tar, "tar_ano": ano_tar, "concorrencia": concorrencia,
                 "cotacoes_omip": cot["data"].isoformat(), "cliente": base["cliente"] if base is not None else "",
                 "cpe": base["cpe"] if base is not None else ol["cpe"] if ol is not None else "",
                 "curva": fonte_c, "gerado": dt.datetime.now().isoformat(" ", "minutes")}
@@ -1133,8 +1218,22 @@ def _dados(q: dict):
 # ---------------------------------------------------------------------------
 # Entrada
 # ---------------------------------------------------------------------------
-def render(omip: pd.DataFrame | None = None) -> None:
-    """omip: a última previsão OMIP (contract, current_price), para a referência do OMIE no simulador."""
+# O simulador e o lançamento redesenham-se sozinhos: mudar um campo deles não refaz o resto do dashboard. Pedem os dados outra
+# vez (estão em cache) em vez de os receberem, para o servidor não guardar uma cópia por cada pessoa que os tenha abertos.
+@st.fragment
+def _aba_simulador() -> None:
+    if (q := _obter()) is not None:
+        _simulador(q, q["cpes"])
+
+
+@st.fragment
+def _aba_lancamento() -> None:
+    if (q := _obter()) is not None:
+        cot = _cotacoes(PD.OMIP_CSV.stat().st_mtime) if PD.OMIP_CSV.exists() else None
+        pricing_lancamento.render(q, cot, PD.assinatura())
+
+
+def render() -> None:
     q = _obter()
     if q is None:
         return
@@ -1148,11 +1247,13 @@ def render(omip: pd.DataFrame | None = None) -> None:
                f" · dados gerados a {q['meta'].get('gerado', '—')}")
     df = _filtros(todos)
     st.caption(f"{n(len(df))} de {n(len(todos))} CPEs com estes filtros (valem para Resumo, Tarifários, Preços, "
-               f"Clientes e Agentes; o Simulador compara com a carteira ativa inteira).")
-    abas = st.tabs(["Resumo", "Tarifários", "Preços", "Clientes", "Agentes", "Simulador", "Dados"])
+               f"Clientes e Agentes; o Simulador compara com a carteira ativa inteira e o Lançamento não os usa).")
+    abas = st.tabs(["Resumo", "Tarifários", "Preços", "Clientes", "Agentes", "Simulador", "Lançamento", "Dados"])
     with abas[5]:
-        _simulador(q, todos, omip)
+        _aba_simulador()
     with abas[6]:
+        _aba_lancamento()
+    with abas[7]:
         _dados(q)
     with abas[0]:
         _resumo(df, todos, q, hoje)

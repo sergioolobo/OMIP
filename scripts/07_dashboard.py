@@ -527,11 +527,7 @@ with tab_trading:
 # ===================================================================
 with tab_pricing:
     try:
-        try:
-            _omip_atual = omip_load_forecast()
-        except Exception:  # the simulator only uses it as a reference
-            _omip_atual = None
-        pricing_tab.render(omip=_omip_atual)
+        pricing_tab.render()
     except Exception as _pricing_err:  # never let this tab take the others down
         st.error(f"O Dashboard Pricing não conseguiu abrir os dados: {_pricing_err}")
         st.exception(_pricing_err)

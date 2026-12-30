@@ -398,5 +398,49 @@ r0 = PD.perfil_das_leituras(plano0, leit, "MT", "semanal", True)
 confere("uma forma sem consumo nas horas de um período reparte por igual, com aviso",
         perto(r0["kwh_ano"], r["kwh_ano"], 1e-6) and any("por igual" in a for a in r0["avisos"]), r0["avisos"][:1])
 
+print("O mercado do OLMC: procurar clientes novos")
+confere("setores pelo CAE", PD.setor("10320") == "Alimentação, bebidas e tabaco" and PD.setor("01610") == "Agricultura, floresta e pesca"
+        and PD.setor("") == PD.SEM_SETOR and PD.setor("99999") == "Outros serviços")
+with tempfile.TemporaryDirectory() as tmp:
+    raiz = Path(tmp)
+    (raiz / "dados").mkdir()
+    (raiz / "dados" / "cpes.csv").write_text("cpe\n", encoding="utf-8")
+    confere("sem o ficheiro, o ecrã sabe que não há mercado", not PD.tem_mercado(raiz))
+    meses12 = ";".join("10000 20000 30000 40000" for _ in range(12))
+    csv_m = "\n".join([
+        "cpe,nivel,kva,ciclo,feriados,cae,concelho,producao,curva,mwh,meses,energia",
+        f"PT0001AA,MT,500,semanal,1,10320,Maia,0,1,1200,12,{meses12}",
+        f"PT0002BB,BTE,120,diario,0,25620,Vila Nova de Famalicão,1,0,300,12,{meses12}",
+        f"PT0003CC,MT,900,semanal,1,,Évora,0,0,5000,11,{';'.join(['10 20 30 40'] * 11 + [''])}"]) + "\n"
+    (raiz / "dados" / "olmc_mercado.csv").write_text(csv_m, encoding="utf-8")
+    mk = PD.mercado(raiz=raiz)
+    confere("o mercado não vem com o resto dos dados", PD.tem_mercado(raiz) and "olmc_mercado.csv" not in PD.ler_claro(raiz))
+    ac = lambda **k: list(PD.procurar_mercado(mk, **k)["cpe"])
+    confere("os maiores primeiro", ac() == ["PT0003CC", "PT0001AA", "PT0002BB"])
+    confere("sem acentos nem maiúsculas: «famalicao» e «EVORA»", ac(texto="famalicao") == ["PT0002BB"] and ac(texto="EVORA") == ["PT0003CC"])
+    confere("concelho e início do CAE juntos", ac(texto="maia 10") == ["PT0001AA"] and ac(texto="maia 25") == [])
+    confere("nível, setor, consumo e diagrama", ac(niveis=["BTE"]) == ["PT0002BB"] and ac(setores=["Alimentação, bebidas e tabaco"]) == ["PT0001AA"]
+            and ac(minimo=1000, maximo=2000) == ["PT0001AA"] and ac(com_curva=True) == ["PT0001AA"])
+    confere("os da carteira ficam de fora", ac(fora={"PT0003CC"}) == ["PT0001AA", "PT0002BB"])
+    ol, le = PD.ficha_do_mercado(mk.iloc[2], {"de": "2025-09", "ate": "2026-08"})
+    confere("a ficha: nível, ciclo, consumo e uma leitura por mês com energia", ol["nivel"] == "MT" and ol["feriados"] and ol["consumo_12m_kwh"] == 5e6
+            and len(le) == 11 and le["de"].iloc[0] == pd.Timestamp(2025, 8, 31) and le["ate"].iloc[-1] == pd.Timestamp(2026, 7, 31))
+    r = PD.perfil_das_leituras(plano, PD.ficha_do_mercado(mk.iloc[0], {"de": "2025-09", "ate": "2026-08"})[1], "MT", "semanal", True)
+    confere("e a curva sai das leituras, com a energia de cada período", perto(r["kwh_ano"], 1_200_000.0, 1e-3)
+            and perto(float(r["meses"].iloc[0]["SV"]), 40_000.0, 1e-3), r["kwh_ano"])
+    # no servidor só há o cifrado, e o mercado abre-se à parte
+    sal = b"0123456789abcdef"
+    (raiz / "pub").mkdir()
+    (raiz / "pub" / "base.bin").write_bytes(cifrar({"cpes.csv": "cpe\n"}, "palavra", sal))
+    (raiz / "pub" / "olmc_mercado.bin").write_bytes(cifrar({"olmc_mercado.csv": csv_m}, "palavra", sal))
+    (raiz / "dados" / "cpes.csv").unlink()
+    confere("cifrado: igual ao que se lê em claro, e só a pedido", PD.mercado("palavra", raiz).equals(mk)
+            and list(PD.ler_cifrado("palavra", raiz)) == ["cpes.csv"])
+    try:
+        PD.mercado("outra", raiz)
+        confere("com a palavra-passe errada não abre", False)
+    except PD.PalavraErrada:
+        confere("com a palavra-passe errada não abre", True)
+
 print(f"\n{len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)

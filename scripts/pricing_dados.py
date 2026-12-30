@@ -21,10 +21,13 @@ Sem dependências do Streamlit: testa-se sozinho (scripts/teste_pricing.py).
 """
 from __future__ import annotations
 
+import base64
 import calendar
 import datetime as dt
 import io
 import json
+import re
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -67,8 +70,13 @@ def assinatura(raiz: Path = RAIZ) -> str:
     return "|".join(f"{p.name}:{p.stat().st_size}:{p.stat().st_mtime_ns}" for p in sorted(pasta.glob("*")))
 
 
+# O mercado do OLMC é grande (uns 26 000 CPEs) e só interessa a quem procura um cliente novo: abre-se à parte, a pedido.
+_A_PEDIDO = "olmc_mercado"
+
+
 def ler_claro(raiz: Path = RAIZ) -> dict[str, str]:
-    return {p.name: p.read_text(encoding="utf-8") for p in (raiz / "dados").glob("*") if p.is_file()}
+    return {p.name: p.read_text(encoding="utf-8") for p in (raiz / "dados").glob("*")
+            if p.is_file() and p.stem != _A_PEDIDO}
 
 
 def ler_cifrado(palavra: str, raiz: Path = RAIZ) -> dict[str, str]:
@@ -76,6 +84,8 @@ def ler_cifrado(palavra: str, raiz: Path = RAIZ) -> dict[str, str]:
     saida: dict[str, str] = {}
     try:
         for caminho in sorted((raiz / "pub").glob("*.bin")):
+            if caminho.stem == _A_PEDIDO:
+                continue
             saida.update(TD._decifrar(caminho.read_bytes(), palavra, chaves))
     except TD.PalavraErrada:
         raise PalavraErrada() from None
@@ -113,9 +123,105 @@ def quadros(textos: dict[str, str]) -> dict:
         "olmc_leituras": csv("olmc_leituras.csv", parse_dates=["de", "ate"]),
         "olmc_perfis": csv("olmc_perfis.csv"),
         "historico": hist,
+        "lancamento": json.loads(textos.get("lancamento.json", "{}") or "{}"),
+        "ficha_modelo": base64.b64decode(textos.get("ficha_modelo.b64", "")),
         "parametros": json.loads(textos.get("parametros.json", "{}") or "{}"),
         "meta": json.loads(textos.get("meta.json", "{}") or "{}"),
     }
+
+
+# ---------------------------------------------------------------------------
+# O mercado do OLMC: os CPEs grandes que não são clientes
+# ---------------------------------------------------------------------------
+# Os setores pela divisão do CAE (os dois primeiros algarismos), juntos como interessam a quem vende energia.
+SETORES = [
+    ((1, 3), "Agricultura, floresta e pesca"), ((5, 9), "Indústrias extrativas"), ((10, 12), "Alimentação, bebidas e tabaco"),
+    ((13, 15), "Têxtil, vestuário e calçado"), ((16, 16), "Madeira e cortiça"), ((17, 18), "Papel e impressão"),
+    ((19, 21), "Petróleo, química e farmacêutica"), ((22, 22), "Borracha e plástico"),
+    ((23, 23), "Vidro, cerâmica, cimento e pedra"), ((24, 25), "Metalurgia e produtos metálicos"),
+    ((26, 30), "Equipamento, máquinas e automóvel"), ((31, 33), "Mobiliário, outras indústrias e reparação"),
+    ((35, 35), "Eletricidade, gás e vapor"), ((36, 39), "Água, saneamento e resíduos"), ((41, 43), "Construção"),
+    ((45, 47), "Comércio"), ((49, 53), "Transportes e armazenagem"), ((55, 56), "Alojamento e restauração"),
+    ((58, 63), "Informação e comunicação"), ((64, 68), "Banca, seguros e imobiliário"), ((69, 82), "Serviços a empresas"),
+    ((84, 84), "Administração pública"), ((85, 85), "Educação"), ((86, 88), "Saúde e apoio social"),
+    ((90, 93), "Cultura, desporto e lazer"), ((94, 99), "Outros serviços"),
+]
+SEM_SETOR = "Sem CAE"
+
+
+def setor(cae) -> str:
+    c = re.sub(r"\D", "", str(cae))
+    if len(c) < 2:
+        return SEM_SETOR
+    d = int(c[:2])
+    return next((nome for (a, b), nome in SETORES if a <= d <= b), SEM_SETOR)
+
+
+def _simples(s) -> str:
+    """Sem acentos nem maiúsculas, para procurar."""
+    return "".join(x for x in unicodedata.normalize("NFD", str(s).lower()) if not unicodedata.combining(x))
+
+
+def tem_mercado(raiz: Path = RAIZ) -> bool:
+    if origem(raiz) == "claro":
+        return (raiz / "dados" / f"{_A_PEDIDO}.csv").exists()
+    return (raiz / "pub" / f"{_A_PEDIDO}.bin").exists()
+
+
+def mercado(palavra: str | None = None, raiz: Path = RAIZ) -> pd.DataFrame:
+    """Os CPEs do OLMC com consumo grande, clientes ou não: cpe, nivel, kva, ciclo, feriados, cae, setor, concelho,
+    producao, curva, mwh, meses, energia (12 meses «P C VN SV» em kWh, separados por «;»)."""
+    if origem(raiz) == "claro":
+        texto = (raiz / "dados" / f"{_A_PEDIDO}.csv").read_text(encoding="utf-8")
+    else:
+        try:
+            texto = TD._decifrar((raiz / "pub" / f"{_A_PEDIDO}.bin").read_bytes(), palavra, {})[f"{_A_PEDIDO}.csv"]
+        except TD.PalavraErrada:
+            raise PalavraErrada() from None
+    m = pd.read_csv(io.StringIO(texto), dtype={"cae": "string", "concelho": "string", "energia": "string"})
+    m["cae"], m["concelho"] = m["cae"].fillna("").astype(str), m["concelho"].fillna("").astype(str)
+    m["setor"] = m["cae"].map({c: setor(c) for c in m["cae"].unique()})
+    lugares = {c: _simples(c) for c in m["concelho"].unique()}
+    m["_procura"] = m["cpe"].str.lower() + " " + m["concelho"].map(lugares) + " " + m["cae"]
+    return m
+
+
+def procurar_mercado(m: pd.DataFrame, texto: str = "", niveis=(), setores=(), minimo: float = 0.0,
+                     maximo: float | None = None, fora=frozenset(), com_curva: bool = False) -> pd.DataFrame:
+    """Os CPEs do mercado com todas as palavras do texto no CPE, no concelho ou no início do CAE, os maiores primeiro.
+    fora: os CPEs a esconder (os da carteira)."""
+    x = m[(m["mwh"] >= minimo) & ~m["cpe"].isin(fora)]
+    if maximo is not None:
+        x = x[x["mwh"] <= maximo]
+    if niveis:
+        x = x[x["nivel"].isin(niveis)]
+    if setores:
+        x = x[x["setor"].isin(setores)]
+    if com_curva:
+        x = x[x["curva"].astype(bool)]
+    for w in _simples(texto).split():
+        x = x[x["cae"].str.startswith(w) if w.isdigit() and len(w) <= 5 else x["_procura"].str.contains(w, regex=False)]
+    return x.sort_values("mwh", ascending=False)
+
+
+def ficha_do_mercado(linha, info: dict) -> tuple[pd.Series, pd.DataFrame]:
+    """Um CPE do mercado na forma dos do OLMC (a ficha e as leituras, um intervalo por mês). info: meta['mercado']."""
+    a, m = (int(x) for x in info["de"].split("-"))
+    leituras = []
+    for d, bloco in zip(meses_do_contrato(dt.date(a, m, 1), 12), str(linha["energia"]).split(";")):
+        if not bloco:
+            continue
+        kwh = [float(v) for v in bloco.split()]
+        leituras.append({"cpe": linha["cpe"], "de": pd.Timestamp(d) - pd.Timedelta(days=1),
+                         "ate": pd.Timestamp(d.year, d.month, calendar.monthrange(d.year, d.month)[1]),
+                         **dict(zip(PERIODOS, kwh)), "estimada": 0})
+    ol = pd.Series({
+        "cpe": linha["cpe"], "origem": "mercado", "nivel": linha["nivel"], "horario": "TETRA", "ciclo": linha["ciclo"],
+        "feriados": bool(linha["feriados"]), "potencia_kva": linha["kva"], "perfil": "A", "tarifa_acesso": "",
+        "tipo_instalacao": "", "cae": linha["cae"], "concelho": linha["concelho"], "producao": bool(linha["producao"]),
+        "intervalos": len(leituras), "consumo_12m_kwh": 1000 * float(linha["mwh"]), "estimadas": 0, "curva_de": "",
+        "curva_ate": "", "curva_dias": 0, "aviso": "", "curva": bool(linha["curva"])})
+    return ol, pd.DataFrame(leituras)
 
 
 # ---------------------------------------------------------------------------
